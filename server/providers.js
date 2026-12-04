@@ -46,9 +46,11 @@ export const PROVIDERS = {
   },
   openrouter: {
     label: 'OpenRouter',
-    defaultModel: 'openrouter/free',
+    defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
     envKey: 'OPENROUTER_API_KEY',
     models: [
+      { value: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra 550b A55b (Free)' },
+      { value: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super Vl (Free)' },
       { value: 'openrouter/free', label: 'Free Models Router (Free)' },
       { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (OpenRouter)' },
       { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna (OpenRouter)' },
@@ -191,8 +193,8 @@ function filterLiveModels(provider, ids) {
     out.push({ value, label: prettyModelName(value) });
     if (out.length >= 60) break;
   }
-  // Prefer free router / :free models first on OpenRouter, and newer models first elsewhere.
-  const rank = (id) => (id === 'openrouter/free' ? 2 : id.endsWith(':free') ? 1 : 0);
+  // Put the default OpenRouter model first, then other :free models, then newer models first.
+  const rank = (id) => (id === PROVIDERS.openrouter.defaultModel ? 3 : id === 'openrouter/free' ? 2 : id.endsWith(':free') ? 1 : 0);
   out.sort((a, b) => rank(b.value) - rank(a.value) || b.value.localeCompare(a.value));
   return out;
 }

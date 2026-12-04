@@ -70,7 +70,7 @@ const apiConfig = {
     gemini: localStorage.getItem('aria_api_model_gemini') || 'gemini-3.6-flash',
     openai: localStorage.getItem('aria_api_model_openai') || 'gpt-6-luna',
     anthropic: localStorage.getItem('aria_api_model_anthropic') || 'claude-sonnet-5-5',
-    openrouter: localStorage.getItem('aria_api_model_openrouter') || 'openrouter/free',
+    openrouter: localStorage.getItem('aria_api_model_openrouter') || 'nvidia/nemotron-3-ultra-550b-a55b:free',
     local: localStorage.getItem('aria_api_model_local') || 'llama3.2'
   }
 };
@@ -118,6 +118,8 @@ const providerModels = {
     { value: 'claude-opus-4-6', label: 'Claude Opus 4.6' }
   ],
   openrouter: [
+    { value: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra 550b A55b (Free)' },
+    { value: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super Vl (Free)' },
     { value: 'openrouter/free', label: 'Free Models Router (Free)' },
     { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (OpenRouter)' },
     { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna (OpenRouter)' },
