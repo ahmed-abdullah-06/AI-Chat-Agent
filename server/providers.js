@@ -46,9 +46,10 @@ export const PROVIDERS = {
   },
   openrouter: {
     label: 'OpenRouter',
-    defaultModel: 'google/gemini-4-hydrogen',
+    defaultModel: 'openrouter/free',
     envKey: 'OPENROUTER_API_KEY',
     models: [
+      { value: 'openrouter/free', label: 'Free Models Router (Free)' },
       { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (OpenRouter)' },
       { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna (OpenRouter)' },
       { value: 'openai/gpt-5.6-terra', label: 'GPT-5.6 Terra (OpenRouter)' },
@@ -176,7 +177,7 @@ function filterLiveModels(provider, ids) {
     // non-chat or restricted endpoints that would fail if picked.
     gemini: /embedding|aqa|imagen|veo|tts|audio|live-|image|video|palm|lyria|gemma|nano-banana|robotics|deep-research|antigravity|transcribe|computer-use|2\.5-/,
     anthropic: /instant/,
-    openrouter: /:batch$|:free$|:extended$|embedding|whisper|tts|audio|image|video|realtime|moderation/,
+    openrouter: /:batch$|:extended$|embedding|whisper|tts|audio|image|video|realtime|moderation/,
     // Ollama ships embedding models (nomic-embed-text, mxbai-embed-large…) that
     // cannot answer a chat prompt.
     local: /embed|embedding/
@@ -190,18 +191,22 @@ function filterLiveModels(provider, ids) {
     out.push({ value, label: prettyModelName(value) });
     if (out.length >= 60) break;
   }
-  // Prefer newer models first (providers list newest-last in some cases).
-  out.sort((a, b) => b.value.localeCompare(a.value));
+  // Prefer free router / :free models first on OpenRouter, and newer models first elsewhere.
+  const rank = (id) => (id === 'openrouter/free' ? 2 : id.endsWith(':free') ? 1 : 0);
+  out.sort((a, b) => rank(b.value) - rank(a.value) || b.value.localeCompare(a.value));
   return out;
 }
 
 /** "openai/gpt-6-luna" -> "GPT-6 Luna"; "claude-sonnet-5-5" -> "Claude Sonnet 5 5". */
 function prettyModelName(value) {
-  const leaf = value.split('/').pop();
-  return leaf
+  if (value === 'openrouter/free') return 'Free Models Router (Free)';
+  const isFree = value.endsWith(':free');
+  const leaf = value.replace(/:free$/, '').split('/').pop();
+  const label = leaf
     .replace(/[-_]/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase())
     .replace(/\b(Flash|Lite|Pro|Sol|Terra|Luna|Haiku|Sonnet|Opus|Max|Mini|Nano)\b/g, (m) => m);
+  return isFree ? `${label} (Free)` : label;
 }
 
 /**
@@ -262,7 +267,11 @@ export async function fetchLiveModels(provider, apiKey) {
       });
       if (!res.ok) return [];
       const data = await res.json();
-      return filterLiveModels(provider, (data.data || []).map((m) => m.id).filter(Boolean));
+      const allIds = (data.data || []).map((m) => m.id).filter(Boolean);
+      // Put openrouter/free and :free variants first so the 60-item cap never drops them.
+      const freeIds = allIds.filter((id) => id === 'openrouter/free' || id.endsWith(':free'));
+      const paidIds = allIds.filter((id) => id !== 'openrouter/free' && !id.endsWith(':free'));
+      return filterLiveModels(provider, [...freeIds, ...paidIds]);
     }
 
     // OpenAI
