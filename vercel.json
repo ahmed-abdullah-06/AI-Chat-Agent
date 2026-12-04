@@ -6,7 +6,7 @@
       "framework": "vite"
     },
     "agent-app-three-f": {
-      "root": "Agent app 3f",
+      "root": "agent-app-3f",
       "framework": "express"
     },
     "backend": {
