@@ -58,7 +58,7 @@ const appState = {
 ------------------------------------------------------------------ */
 
 const apiConfig = {
-  provider: localStorage.getItem('aria_api_provider') || 'gemini',
+  provider: localStorage.getItem('aria_api_provider') || 'openrouter',
   keys: {
     gemini: localStorage.getItem('aria_api_key_gemini') || '',
     openai: localStorage.getItem('aria_api_key_openai') || '',
@@ -70,7 +70,7 @@ const apiConfig = {
     gemini: localStorage.getItem('aria_api_model_gemini') || 'gemini-3.6-flash',
     openai: localStorage.getItem('aria_api_model_openai') || 'gpt-6-luna',
     anthropic: localStorage.getItem('aria_api_model_anthropic') || 'claude-sonnet-5-5',
-    openrouter: localStorage.getItem('aria_api_model_openrouter') || 'openai/gpt-6-luna',
+    openrouter: localStorage.getItem('aria_api_model_openrouter') || 'google/gemini-4-hydrogen',
     local: localStorage.getItem('aria_api_model_local') || 'llama3.2'
   }
 };
@@ -118,6 +118,7 @@ const providerModels = {
     { value: 'claude-opus-4-6', label: 'Claude Opus 4.6' }
   ],
   openrouter: [
+    { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (OpenRouter)' },
     { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna (OpenRouter)' },
     { value: 'openai/gpt-5.6-terra', label: 'GPT-5.6 Terra (OpenRouter)' },
     { value: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5 (OpenRouter)' },

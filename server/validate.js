@@ -21,7 +21,7 @@ function asString(value, field, { max = 1000, required = false } = {}) {
 export function validateChatBody(body = {}) {
   if (typeof body !== 'object' || body === null) throw badRequest('Invalid JSON body.');
 
-  const provider = body.provider || 'gemini';
+  const provider = body.provider || 'openrouter';
   if (!isKnownProvider(provider)) {
     throw badRequest(`Unknown provider "${provider}".`, 'unknown_provider');
   }
@@ -87,7 +87,7 @@ export function validateChatBody(body = {}) {
 }
 
 export function validateNewsBody(body = {}) {
-  const provider = body.provider || 'gemini';
+  const provider = body.provider || 'openrouter';
   if (!isKnownProvider(provider)) throw badRequest(`Unknown provider "${provider}".`, 'unknown_provider');
   const model = body.model === undefined || body.model === null ? undefined : asString(body.model, 'model', { max: 128 });
   return { provider, model };

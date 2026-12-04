@@ -46,9 +46,10 @@ export const PROVIDERS = {
   },
   openrouter: {
     label: 'OpenRouter',
-    defaultModel: 'openai/gpt-6-luna',
+    defaultModel: 'google/gemini-4-hydrogen',
     envKey: 'OPENROUTER_API_KEY',
     models: [
+      { value: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (OpenRouter)' },
       { value: 'openai/gpt-6-luna', label: 'GPT-6 Luna (OpenRouter)' },
       { value: 'openai/gpt-5.6-terra', label: 'GPT-5.6 Terra (OpenRouter)' },
       { value: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5 (OpenRouter)' },
