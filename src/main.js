@@ -28,6 +28,8 @@ const appState = {
   conversations: [],        // [{id, title, mode, messages[], createdAt, updatedAt}]
   activeId: null,
   isTyping: false,
+  editingMessageIndex: null,
+  editingConversationId: null,
   abortController: null,
   modeCount: { think: 0, research: 0, create: 0, execute: 0 },
   totalMsgs: 0,
@@ -427,6 +429,35 @@ function conversationTitle(text) {
   return clean.length > 52 ? clean.slice(0, 52) + '…' : clean;
 }
 
+function clearMessageEdit({ clearInput = false } = {}) {
+  appState.editingMessageIndex = null;
+  appState.editingConversationId = null;
+  $('editNotice')?.classList.add('hidden');
+  if (clearInput) {
+    const input = $('chatInput');
+    input.value = '';
+    input.style.height = 'auto';
+    $('charCount').textContent = '';
+  }
+}
+
+function editMessage(idx) {
+  const conv = activeConv();
+  const msg = conv?.messages[idx];
+  if (!conv || !msg || msg.role !== 'user' || appState.isTyping) return;
+  appState.editingMessageIndex = idx;
+  appState.editingConversationId = conv.id;
+  $('chatInput').value = msg.content;
+  onInputChange($('chatInput'));
+  $('editNotice')?.classList.remove('hidden');
+  $('chatInput').focus();
+}
+
+function cancelMessageEdit() {
+  clearMessageEdit({ clearInput: true });
+  $('chatInput').focus();
+}
+
 function renderConversationList() {
   const el = $('historyList');
   if (!el) return;
@@ -476,6 +507,7 @@ function openConversation(id) {
   const conv = appState.conversations.find((c) => c.id === id);
   if (!conv) return;
   if (appState.isTyping) stopGeneration();
+  clearMessageEdit({ clearInput: true });
   appState.activeId = id;
   appState.lastConversationId = id;
   if (conv.mode && modes[conv.mode]) switchMode(conv.mode, { keepView: true });
@@ -920,6 +952,9 @@ function buildUserEl(msg, idx) {
       <div class="msg-content">
         <div class="msg-meta" style="justify-content:flex-end">You${ts}</div>
         <div class="msg-bubble user-b">${images}${escHtml(msg.content)}</div>
+        <div class="msg-actions user-actions">
+          <button class="msg-act-btn" data-act="edit" data-idx="${idx}" title="Edit message"><i class="ti ti-pencil"></i> Edit</button>
+        </div>
       </div>
     </div>`;
   return div;
@@ -1146,6 +1181,32 @@ async function sendMessage() {
     return;
   }
 
+  if (appState.editingMessageIndex !== null) {
+    const conv = activeConv();
+    const idx = appState.editingMessageIndex;
+    const msg = conv?.messages[idx];
+    if (!conv || conv.id !== appState.editingConversationId || !msg || msg.role !== 'user') {
+      clearMessageEdit({ clearInput: true });
+      toast('This message can no longer be edited', 'error');
+      return;
+    }
+
+    msg.content = text;
+    msg.ts = Date.now();
+    conv.messages.splice(idx + 1);
+    if (idx === 0) conv.title = conversationTitle(text);
+    conv.updatedAt = Date.now();
+    appState.lastConversationId = conv.id;
+    clearMessageEdit({ clearInput: true });
+    renderConversation();
+    scrollDown(true);
+    renderConversationList();
+    persist();
+    playSound('send');
+    await requestReply(conv);
+    return;
+  }
+
   input.value = '';
   input.style.height = 'auto';
   $('charCount').textContent = '';
@@ -1367,6 +1428,7 @@ function regenerate(idx) {
 
 function newChat() {
   if (appState.isTyping) stopGeneration();
+  clearMessageEdit({ clearInput: true });
   appState.activeId = null;
   renderConversation();
   renderConversationList();
@@ -1433,7 +1495,8 @@ function handleBubbleClick(e) {
   const msg = conv.messages[idx];
   if (!msg) return;
 
-  if (action.dataset.act === 'copy') copyToClipboard(msg.content);
+  if (action.dataset.act === 'edit') editMessage(idx);
+  else if (action.dataset.act === 'copy') copyToClipboard(msg.content);
   else if (action.dataset.act === 'speak') speakText(msg.content);
   else if (action.dataset.act === 'regen') regenerate(idx);
 }
@@ -1857,6 +1920,7 @@ function toggleVoice() {
   btn?.classList.add('recording');
   inpBtn?.classList.add('recording');
   if (btn) btn.innerHTML = '<i class="ti ti-microphone-off"></i>';
+  if (inpBtn) inpBtn.innerHTML = '<i class="ti ti-microphone-off"></i>';
   toast('Listening… speak now');
 }
 
@@ -1867,6 +1931,7 @@ function stopRecording() {
   btn?.classList.remove('recording');
   inpBtn?.classList.remove('recording');
   if (btn) btn.innerHTML = '<i class="ti ti-microphone"></i>';
+  if (inpBtn) inpBtn.innerHTML = '<i class="ti ti-microphone"></i>';
 }
 
 /* ------------------------------------------------------------------
@@ -2356,7 +2421,7 @@ Object.assign(window, {
   openExportModal, closeExportModal, exportChat, exportAllData, importData, handleImportFile, resetAllStats,
   openShortcuts, closeShortcuts, scrollDown,
   pickImage, handleFiles, removeImage,
-  retryLast
+  retryLast, cancelMessageEdit
 });
 
 init();

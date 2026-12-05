@@ -202,6 +202,10 @@
         <div class="input-area">
           <div class="attach-tray hidden" id="attachTray"></div>
           <div class="input-wrap">
+            <div class="edit-notice hidden" id="editNotice">
+              <span><i class="ti ti-pencil"></i> Editing message</span>
+              <button type="button" class="edit-cancel" onclick="cancelMessageEdit()">Cancel</button>
+            </div>
             <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="Message ARIA…" oninput="onInputChange(this)" onkeydown="handleInputKey(event)" aria-label="Message ARIA"></textarea>
             <div class="composer-row">
               <button class="inp-btn" id="attachBtn" onclick="pickImage()" title="Add attachment" aria-label="Add attachment">
@@ -222,9 +226,14 @@
                 <option value="">Select model</option>
               </select>
               <span class="char-count" id="charCount"></span>
-              <button class="send-btn" id="sendBtn" onclick="onSendClick()" title="Send (Esc to stop)" aria-label="Send message">
-                <i class="ti ti-arrow-up" id="sendIcon"></i>
-              </button>
+              <div class="composer-actions">
+                <button class="inp-btn" id="micBtn" onclick="toggleVoice()" title="Voice input" aria-label="Voice input">
+                  <i class="ti ti-microphone"></i>
+                </button>
+                <button class="send-btn" id="sendBtn" onclick="onSendClick()" title="Send (Esc to stop)" aria-label="Send message">
+                  <i class="ti ti-arrow-up" id="sendIcon"></i>
+                </button>
+              </div>
             </div>
           </div>
           <input type="file" id="imageInput" accept="image/*" multiple class="hidden" onchange="handleFiles(this.files)">
