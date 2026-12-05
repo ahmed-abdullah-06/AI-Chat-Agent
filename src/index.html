@@ -22,11 +22,13 @@
 
 <div class="app" id="app">
 
-  <!-- SIDEBAR: brand header / one scrollable nav+history region / pinned profile -->
-  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+  <!-- SIDEBAR: brand / new chat / one scrollable nav+history region / pinned profile -->
+  <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
     <div class="sb-brand">
-      <div class="sb-logo">A</div>
-      <div class="sb-wordmark">ARIA</div>
+      <div class="sb-brand-id">
+        <span class="mark sb-logo"><i class="ti ti-sparkles"></i></span>
+        <span class="sb-wordmark">ARIA</span>
+      </div>
       <button class="sb-collapse" onclick="toggleSidebar()" title="Collapse sidebar" aria-label="Collapse sidebar">
         <i class="ti ti-layout-sidebar-left-collapse"></i>
       </button>
@@ -37,79 +39,60 @@
 
     <div class="sb-newchat">
       <button class="new-chat-btn" onclick="newChat()" title="New chat (Ctrl+K)">
-        <i class="ti ti-plus"></i><span class="ni-label">New chat</span>
+        <i class="ti ti-plus"></i>
+        <span class="ni-label">New chat</span>
+        <kbd class="sb-kbd">⌘K</kbd>
       </button>
     </div>
 
     <div class="sb-scroll" id="sbScroll">
-      <div class="sb-section sb-modes-section"><div class="sb-section-label">Modes</div></div>
-      <nav class="sb-nav sb-modes-nav" aria-label="Modes">
-        <div class="nav-item active" id="nav-think" onclick="switchMode('think')">
-          <i class="ti ti-bulb ni-icon"></i>
-          <span class="ni-label">Think</span>
-          <div class="ni-dot" style="background:var(--think)"></div>
+      <p class="eyebrow sb-label">Workspace</p>
+      <nav class="sb-nav" aria-label="Workspace">
+        <div class="nav-item" id="nav-chat" onclick="showView('chat')" role="button" tabindex="0" aria-label="Chat">
+          <i class="ti ti-message-2 ni-icon"></i>
+          <span class="ni-label">Chat</span>
         </div>
-        <div class="nav-item" id="nav-research" onclick="switchMode('research')">
-          <i class="ti ti-search ni-icon"></i>
-          <span class="ni-label">Research</span>
-          <div class="ni-dot" style="background:var(--research)"></div>
-        </div>
-        <div class="nav-item" id="nav-create" onclick="switchMode('create')">
-          <i class="ti ti-pencil ni-icon"></i>
-          <span class="ni-label">Create</span>
-          <div class="ni-dot" style="background:var(--create)"></div>
-        </div>
-        <div class="nav-item" id="nav-execute" onclick="switchMode('execute')">
-          <i class="ti ti-rocket ni-icon"></i>
-          <span class="ni-label">Execute</span>
-          <div class="ni-dot" style="background:var(--execute)"></div>
-        </div>
-      </nav>
-
-      <div class="sb-section" style="margin-top:6px"><div class="sb-section-label">Views</div></div>
-      <nav class="sb-nav" aria-label="Views">
-        <div class="nav-item" id="nav-news" onclick="showView('news')">
-          <i class="ti ti-world ni-icon"></i>
-          <span class="ni-label">World Feed</span>
-          <div class="ni-dot" style="background:var(--news)"></div>
-        </div>
-        <div class="nav-item" id="nav-dash" onclick="showView('dash')">
-          <i class="ti ti-chart-bar ni-icon"></i>
+        <div class="nav-item" id="nav-dash" onclick="showView('dash')" role="button" tabindex="0" aria-label="Dashboard">
+          <i class="ti ti-layout-grid ni-icon"></i>
           <span class="ni-label">Dashboard</span>
         </div>
-        <div class="nav-item" id="nav-settings" onclick="showView('settings')">
+        <div class="nav-item" id="nav-news" onclick="showView('news')" role="button" tabindex="0" aria-label="World Feed">
+          <i class="ti ti-world ni-icon"></i>
+          <span class="ni-label">World Feed</span>
+        </div>
+        <div class="nav-item" id="nav-settings" onclick="showView('settings')" role="button" tabindex="0" aria-label="Settings">
           <i class="ti ti-settings ni-icon"></i>
           <span class="ni-label">Settings</span>
         </div>
       </nav>
 
       <div class="sb-history-tools">
-        <div class="sb-section" style="margin-top:6px">
-          <div class="sb-section-label" style="display:flex;align-items:center;justify-content:space-between">
-            History
-            <button onclick="clearAllHistory()" style="font-size:10px;background:transparent;border:none;color:var(--text3);cursor:pointer;padding:0 2px">Clear</button>
-          </div>
-          <div class="sb-search">
-            <i class="ti ti-search"></i>
-            <input id="historySearch" type="search" placeholder="Search chats" oninput="filterHistory(this.value)" aria-label="Search conversations">
-          </div>
+        <div class="sb-history-head">
+          <span class="eyebrow">History</span>
+          <i class="ti ti-search sb-history-icon" aria-hidden="true"></i>
         </div>
+        <label class="sb-search" for="historySearch">
+          <i class="ti ti-search"></i>
+          <input id="historySearch" type="search" placeholder="Search chats…" oninput="filterHistory(this.value)" aria-label="Search conversations">
+        </label>
       </div>
       <div class="sb-history" id="historyList" role="list">
-        <div style="font-size:11px;color:var(--text3);padding:6px 8px">No history yet</div>
+        <div class="hist-empty">No history yet — start a conversation.</div>
       </div>
     </div>
 
-    <div class="sb-bottom">
-      <div class="profile-row" onclick="showView('settings')">
+    <footer class="sb-bottom">
+      <div class="profile-row" onclick="showView('settings')" role="button" tabindex="0" title="Open settings">
         <div class="profile-av" id="profileAv">U</div>
         <div class="profile-info">
           <div class="profile-name" id="profileName">User</div>
-          <div class="profile-sub">ARIA Pro</div>
+          <div class="profile-sub">Personal workspace</div>
         </div>
-        <i class="ti ti-chevron-right" style="font-size:14px;color:var(--text3)"></i>
+        <button class="profile-settings" onclick="event.stopPropagation();showView('settings')" title="Settings" aria-label="Settings">
+          <i class="ti ti-settings"></i>
+        </button>
       </div>
-    </div>
+    </footer>
   </aside>
 
   <div class="sidebar-overlay hidden" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
@@ -118,50 +101,38 @@
   <div class="main">
 
     <!-- TOPBAR -->
-    <div class="topbar">
+    <header class="topbar">
       <button class="mobile-toggle" id="drawerToggle" onclick="toggleDrawer()" title="Open menu" aria-label="Open menu">
         <i class="ti ti-menu-2"></i>
       </button>
-      <div class="topbar-mode">
-        <div class="topbar-dot" id="topDot" style="background:var(--think)"></div>
-        <span id="topModeLabel">Think</span>
+      <div class="crumbs">
+        <span class="crumb-workspace">Workspace</span>
+        <span class="crumb-sep">/</span>
+        <span class="crumb-view" id="topViewLabel">Chat</span>
+        <span class="mode-chip" id="topModeChip">
+          <span class="topbar-dot" id="topDot" style="background:var(--think)"></span>
+          <span id="topModeLabel">Think</span>
+        </span>
       </div>
       <div class="topbar-right">
         <div class="conn-pill" id="connPill" title="Connection status">
           <span class="conn-dot" id="connDot"></span>
           <span id="connLabel">Online</span>
         </div>
-        <!-- Desktop actions. On phones these collapse into one ⋯ menu. -->
-        <button class="tb-btn tb-voice" onclick="toggleVoice()" title="Voice input" aria-label="Voice input">
-          <i class="ti ti-microphone"></i>
-        </button>
-        <div class="tb-divider"></div>
-        <button class="tb-btn tb-shortcuts" onclick="openShortcuts()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-          <i class="ti ti-keyboard"></i>
-        </button>
-        <button class="tb-btn tb-export" onclick="openExportModal()" title="Export chat" aria-label="Export chat">
-          <i class="ti ti-download"></i>
-        </button>
-        <button class="tb-btn tb-newchat" onclick="newChat()" title="New chat" aria-label="New chat">
-          <i class="ti ti-plus"></i>
-        </button>
-        <button class="tb-btn tb-theme" id="themeBtn" onclick="cycleTheme()" title="Toggle theme" aria-label="Toggle theme">
-          <i class="ti ti-moon"></i>
-        </button>
         <div class="tb-overflow-wrap">
           <button class="tb-btn tb-overflow" id="overflowBtn" onclick="toggleOverflowMenu()"
-                  title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">
+                  title="Workspace menu" aria-label="Workspace menu" aria-haspopup="menu" aria-expanded="false">
             <i class="ti ti-dots"></i>
           </button>
           <div class="topbar-menu hidden" id="topbarMenu" role="menu">
             <button class="menu-item" role="menuitem" onclick="runOverflow('export')"><i class="ti ti-download"></i> Export chat</button>
-            <button class="menu-item" role="menuitem" onclick="runOverflow('shortcuts')"><i class="ti ti-keyboard"></i> Shortcuts</button>
-            <button class="menu-item" role="menuitem" onclick="runOverflow('theme')"><i class="ti ti-moon"></i> Toggle theme</button>
-            <button class="menu-item" role="menuitem" onclick="runOverflow('voice')"><i class="ti ti-microphone"></i> Voice input</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('shortcuts')"><i class="ti ti-keyboard"></i> Keyboard shortcuts</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('theme')"><i class="ti ti-moon"></i> Theme</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('voice')"><i class="ti ti-microphone"></i> Voice</button>
           </div>
         </div>
       </div>
-    </div>
+    </header>
 
     <!-- CONTENT -->
     <div class="content">
@@ -170,18 +141,54 @@
       <div class="chat-view" id="chatView">
         <!-- WELCOME SCREEN -->
         <div class="welcome-screen" id="welcomeScreen">
-          <div class="welcome-logo">A</div>
-          <div>
-            <div class="welcome-title">Good to see you</div>
-            <div class="welcome-sub" style="margin-top:6px">I'm ARIA — your adaptive intelligence agent. Pick a mode or just start typing.</div>
-          </div>
-          <div class="welcome-modes">
-            <div class="wm-pill" onclick="switchMode('think')" style="border-color:rgba(123,104,238,0.3);color:var(--accent2)"><i class="ti ti-bulb"></i> Think</div>
-            <div class="wm-pill" onclick="switchMode('research')" style="border-color:rgba(52,214,176,0.3);color:var(--research)"><i class="ti ti-search"></i> Research</div>
-            <div class="wm-pill" onclick="switchMode('create')" style="border-color:rgba(240,98,146,0.3);color:var(--create)"><i class="ti ti-pencil"></i> Create</div>
-            <div class="wm-pill" onclick="switchMode('execute')" style="border-color:rgba(255,165,82,0.3);color:var(--execute)"><i class="ti ti-rocket"></i> Execute</div>
-            <div class="wm-pill" onclick="showView('news')" style="border-color:rgba(82,184,255,0.3);color:var(--news)"><i class="ti ti-world"></i> World Feed</div>
-          </div>
+          <section class="welcome-inner">
+            <span class="mark welcome-logo"><i class="ti ti-sparkles"></i></span>
+            <p class="eyebrow welcome-eyebrow">Your AI workspace</p>
+            <h1 class="welcome-title">Good to see you</h1>
+            <p class="welcome-sub">What would you like to work on today?</p>
+
+            <div class="welcome-modes" role="group" aria-label="Chat mode">
+              <button class="mode-pill selected" data-mode="think" onclick="switchMode('think')" aria-pressed="true">
+                <span style="color:var(--think)"><i class="ti ti-bulb"></i></span>Think
+              </button>
+              <button class="mode-pill" data-mode="research" onclick="switchMode('research')" aria-pressed="false">
+                <span style="color:var(--research)"><i class="ti ti-search"></i></span>Research
+              </button>
+              <button class="mode-pill" data-mode="create" onclick="switchMode('create')" aria-pressed="false">
+                <span style="color:var(--create)"><i class="ti ti-pencil"></i></span>Create
+              </button>
+              <button class="mode-pill" data-mode="execute" onclick="switchMode('execute')" aria-pressed="false">
+                <span style="color:var(--execute)"><i class="ti ti-rocket"></i></span>Execute
+              </button>
+            </div>
+
+            <div class="idea-grid">
+              <button class="idea-card" onclick="setDraft('Help me break down a problem', 'think')">
+                <span class="idea-top">
+                  <span class="idea-icon" style="color:var(--think)"><i class="ti ti-bulb"></i></span>
+                  <i class="ti ti-arrow-right idea-arrow"></i>
+                </span>
+                <span class="idea-title">Break down a problem</span>
+                <span class="idea-desc">Work through a complex decision, step by step.</span>
+              </button>
+              <button class="idea-card" onclick="setDraft('Help me explore a new topic', 'research')">
+                <span class="idea-top">
+                  <span class="idea-icon" style="color:var(--research)"><i class="ti ti-search"></i></span>
+                  <i class="ti ti-arrow-right idea-arrow"></i>
+                </span>
+                <span class="idea-title">Explore a topic</span>
+                <span class="idea-desc">Get a clear overview of something new.</span>
+              </button>
+              <button class="idea-card" onclick="setDraft('Help me draft something', 'create')">
+                <span class="idea-top">
+                  <span class="idea-icon" style="color:var(--create)"><i class="ti ti-pencil"></i></span>
+                  <i class="ti ti-arrow-right idea-arrow"></i>
+                </span>
+                <span class="idea-title">Draft something</span>
+                <span class="idea-desc">Turn a rough idea into a first draft.</span>
+              </button>
+            </div>
+          </section>
         </div>
 
         <!-- MESSAGES -->
@@ -191,25 +198,33 @@
           <i class="ti ti-arrow-down"></i>
         </button>
 
-        <!-- CHIPS -->
-        <div class="chips-area" id="chipsArea">
-          <div class="chips-label">Try asking</div>
-          <div class="chips-row" id="chipsRow"></div>
-        </div>
-
         <!-- INPUT -->
         <div class="input-area">
           <div class="attach-tray hidden" id="attachTray"></div>
           <div class="input-wrap">
-            <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="Ask ARIA anything..." oninput="onInputChange(this)" onkeydown="handleInputKey(event)" aria-label="Message ARIA"></textarea>
-            <div class="input-actions">
-              <span class="char-count" id="charCount"></span>
-              <button class="inp-btn" id="attachBtn" onclick="pickImage()" title="Attach image" aria-label="Attach image">
+            <textarea class="chat-textarea" id="chatInput" rows="2" placeholder="Message ARIA…" oninput="onInputChange(this)" onkeydown="handleInputKey(event)" aria-label="Message ARIA"></textarea>
+            <div class="composer-row">
+              <button class="inp-btn" id="attachBtn" onclick="pickImage()" title="Add attachment" aria-label="Add attachment">
                 <i class="ti ti-paperclip"></i>
               </button>
               <button class="inp-btn" id="micBtn" onclick="toggleVoice()" title="Voice input" aria-label="Voice input">
                 <i class="ti ti-microphone"></i>
               </button>
+              <select class="field composer-select" id="composerMode" onchange="switchMode(this.value)" aria-label="Chat mode">
+                <option value="think">Think</option>
+                <option value="research">Research</option>
+                <option value="create">Create</option>
+                <option value="execute">Execute</option>
+              </select>
+              <select class="field composer-select" id="composerPreset" onchange="onComposerPreset(this.value)" aria-label="Response preset">
+                <option value="balanced">Balanced</option>
+                <option value="fast">Fast</option>
+                <option value="advanced">Advanced</option>
+              </select>
+              <select class="field composer-select composer-model" id="composerModel" onchange="onComposerModel(this.value)" aria-label="Select model">
+                <option value="">Select model</option>
+              </select>
+              <span class="char-count" id="charCount"></span>
               <button class="send-btn" id="sendBtn" onclick="onSendClick()" title="Send (Esc to stop)" aria-label="Send message">
                 <i class="ti ti-arrow-up" id="sendIcon"></i>
               </button>
@@ -222,25 +237,37 @@
 
       <!-- DASHBOARD VIEW -->
       <div class="panel-view hidden" id="dashView">
-        <div class="panel-title"><i class="ti ti-chart-bar" style="color:var(--accent2)"></i> Dashboard</div>
+        <div class="view-head">
+          <p class="eyebrow">ARIA workspace</p>
+          <h1 class="view-title">Dashboard</h1>
+        </div>
 
         <div class="stat-grid" id="statGrid"></div>
 
-        <div class="section-label"><i class="ti ti-activity"></i> Activity (7 days)</div>
-        <div class="chart-card">
-          <div class="bar-chart" id="activityChart"></div>
+        <div class="dash-grid">
+          <section class="card">
+            <h2 class="card-title">7-day activity</h2>
+            <div class="bar-chart" id="activityChart"></div>
+          </section>
+          <section class="card">
+            <h2 class="card-title">Mode breakdown</h2>
+            <div class="mode-grid" id="modeGrid"></div>
+          </section>
         </div>
 
-        <div class="section-label"><i class="ti ti-layout-grid"></i> Mode breakdown</div>
-        <div class="mode-grid" id="modeGrid"></div>
-
-        <div class="section-label" style="margin-top:4px"><i class="ti ti-history"></i> Recent queries</div>
-        <div class="recent-list" id="recentList"></div>
+        <section class="card recent-card">
+          <h2 class="card-title">Recent chats</h2>
+          <div class="recent-list" id="recentList"></div>
+        </section>
       </div>
 
       <!-- NEWS VIEW -->
       <div class="panel-view hidden" id="newsView">
-        <div class="panel-title"><i class="ti ti-satellite" style="color:var(--news)"></i> World Feed</div>
+        <div class="view-head">
+          <p class="eyebrow">ARIA workspace</p>
+          <h1 class="view-title">World Feed</h1>
+          <p class="view-sub">Sample stories for exploring the research workflow.</p>
+        </div>
         <div class="news-toolbar">
           <button class="filter-btn active" onclick="filterNews('all',this)">All</button>
           <button class="filter-btn" onclick="filterNews('Tech',this)">Tech</button>
@@ -248,7 +275,7 @@
           <button class="filter-btn" onclick="filterNews('Science',this)">Science</button>
           <button class="filter-btn" onclick="filterNews('Business',this)">Business</button>
           <div class="live-badge"><div class="live-dot"></div> Live</div>
-          <button class="tb-btn" onclick="loadNews()" title="Refresh" style="margin-left:4px;width:28px;height:28px;font-size:13px"><i class="ti ti-refresh"></i></button>
+          <button class="tb-btn" onclick="loadNews()" title="Refresh" aria-label="Refresh feed"><i class="ti ti-refresh"></i></button>
         </div>
         <div class="news-grid" id="newsGrid">
           <div style="grid-column:1/-1;text-align:center;padding:60px 0;color:var(--text3)">

@@ -657,6 +657,15 @@ function switchMode(mode, opts = {}) {
   ['think', 'research', 'create', 'execute'].forEach((m) => $('nav-' + m)?.classList.remove('active'));
   $('nav-' + mode)?.classList.add('active');
 
+  // The welcome pills and the composer picker mirror the active mode.
+  document.querySelectorAll('[data-mode]').forEach((el) => {
+    const on = el.dataset.mode === mode;
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-pressed', String(on));
+  });
+  const composerMode = $('composerMode');
+  if (composerMode) composerMode.value = mode;
+
   $('topDot').setAttribute('style', `background:${modes[mode].color}`);
   $('topModeLabel').textContent = modes[mode].label;
 
@@ -673,18 +682,26 @@ function showView(view) {
   ['chatView', 'dashView', 'newsView', 'settingsView'].forEach((v) => $(v)?.classList.add('hidden'));
   $(view + 'View')?.classList.remove('hidden');
 
-  ['think', 'research', 'create', 'execute', 'news', 'dash', 'settings'].forEach((n) =>
+  const labels = { chat: 'Chat', news: 'World Feed', dash: 'Dashboard', settings: 'Settings' };
+  const colors = {
+    chat: modes[appState.currentMode].color,
+    news: 'var(--news)',
+    dash: 'var(--accent2)',
+    settings: 'var(--accent)'
+  };
+  ['think', 'research', 'create', 'execute', 'chat', 'news', 'dash', 'settings'].forEach((n) =>
     $('nav-' + n)?.classList.remove('active')
   );
 
+  const viewLabel = $('topViewLabel');
+  if (viewLabel) viewLabel.textContent = labels[view] || 'ARIA';
+
   if (view === 'chat') {
-    $('nav-' + appState.currentMode)?.classList.add('active');
+    $('nav-chat')?.classList.add('active');
     $('topDot').setAttribute('style', `background:${modes[appState.currentMode].color}`);
     $('topModeLabel').textContent = modes[appState.currentMode].label;
   } else {
     $('nav-' + view)?.classList.add('active');
-    const labels = { news: 'World Feed', dash: 'Dashboard', settings: 'Settings' };
-    const colors = { news: 'var(--news)', dash: 'var(--accent2)', settings: 'var(--accent)' };
     $('topDot').setAttribute('style', `background:${colors[view] || 'var(--accent)'}`);
     $('topModeLabel').textContent = labels[view] || 'ARIA';
   }
@@ -715,6 +732,60 @@ function fillChip(text) {
   $('chatInput').value = text;
   onInputChange($('chatInput'));
   sendMessage();
+}
+
+/** Idea cards on the welcome screen: pick a mode and seed the draft only. */
+function setDraft(text, mode) {
+  if (mode && modes[mode]) switchMode(mode);
+  const input = $('chatInput');
+  if (!input) return;
+  input.value = text || '';
+  onInputChange(input);
+  input.focus();
+}
+
+/** Response presets write the same temperature the Settings slider uses. */
+function onComposerPreset(value) {
+  const presets = { fast: 0.3, balanced: 0.7, advanced: 1.0 };
+  const temperature = presets[value] ?? 0.7;
+  appState.settings.temperature = temperature;
+  const range = $('tempRange');
+  if (range) range.value = String(temperature);
+  const label = $('tempVal');
+  if (label) label.textContent = temperature.toFixed(1);
+  persistDebounced();
+}
+
+/** Keep the composer model picker honest and in sync with Settings. */
+function syncComposerModel() {
+  const select = $('composerModel');
+  if (!select) return;
+  const provider = apiConfig.provider;
+  const remote = remoteModels?.find((p) => p.id === provider);
+  const list = remote?.models?.length ? remote.models : providerModels[provider] || [];
+  select.innerHTML = list.length
+    ? list.map((m) => `<option value="${escHtml(m.value)}">${escHtml(m.label)}</option>`).join('')
+    : '<option value="">Select model</option>';
+  const desired = apiConfig.models[provider];
+  const chosen = list.some((m) => m.value === desired) ? desired : list[0]?.value || '';
+  select.value = chosen;
+}
+
+function onComposerModel(value) {
+  if (!value) return;
+  apiConfig.models[apiConfig.provider] = value;
+  localStorage.setItem(`aria_api_model_${apiConfig.provider}`, value);
+  const settingModel = $('settingModel');
+  if (settingModel && [...settingModel.options].some((o) => o.value === value)) {
+    settingModel.value = value;
+  }
+}
+
+function syncComposerPreset() {
+  const select = $('composerPreset');
+  if (!select) return;
+  const temperature = Number(appState.settings.temperature ?? 0.7);
+  select.value = temperature <= 0.45 ? 'fast' : temperature >= 0.95 ? 'advanced' : 'balanced';
 }
 
 /* ------------------------------------------------------------------
@@ -827,12 +898,12 @@ function removeImage(i) {
 function showChatMessages() {
   $('welcomeScreen').classList.add('hidden');
   $('chatMessages').classList.remove('hidden');
-  $('chipsArea').classList.add('hidden');
+  $('chipsArea')?.classList.add('hidden');
 }
 function hideChatMessages() {
   $('welcomeScreen').classList.remove('hidden');
   $('chatMessages').classList.add('hidden');
-  $('chipsArea').classList.remove('hidden');
+  $('chipsArea')?.classList.remove('hidden');
 }
 
 function buildUserEl(msg, idx) {
@@ -876,9 +947,9 @@ function buildAssistantEl(msg, idx, conv) {
       </div>`;
 
   div.innerHTML = `<div class="msg-row">
-      <div class="msg-av aria">A</div>
+      <div class="msg-av aria"><i class="ti ti-sparkles"></i></div>
       <div class="msg-content">
-        <div class="msg-meta">ARIA <span class="msg-badge" style="background:${mode.color}18;color:${mode.color}">${mode.label}</span>${meta}</div>
+        <div class="msg-meta"><strong>ARIA</strong> <span class="msg-badge">${mode.label}</span>${meta}</div>
         <div class="msg-bubble aria-b" data-md="${idx}">${renderMarkdown(msg.content)}${
           streaming ? '<span class="cursor-blink"></span>' : ''
         }</div>
@@ -1395,18 +1466,16 @@ function renderDashboard() {
   const avgMs = appState.msCount ? Math.round(appState.sumMs / appState.msCount) : 0;
 
   $('statGrid').innerHTML = [
-    { icon: 'ti-message-2', color: 'var(--accent2)', val: total, label: 'Total messages' },
-    { icon: 'ti-messages', color: 'var(--news)', val: appState.conversations.length, label: 'Conversations' },
-    { icon: 'ti-flame', color: 'var(--execute)', val: computeStreak(), label: 'Day streak' },
-    { icon: 'ti-star', color: 'var(--create)', val: favLabel, label: 'Favourite mode' },
-    { icon: 'ti-clock', color: 'var(--research)', val: avgMs ? (avgMs / 1000).toFixed(1) + 's' : '—', label: 'Avg response' },
-    { icon: 'ti-brain', color: 'var(--think)', val: Object.values(appState.modeCount).reduce((a, b) => a + b, 0), label: 'AI queries' }
+    { val: total, label: 'Messages' },
+    { val: appState.conversations.length, label: 'Conversations' },
+    { val: computeStreak(), label: 'Streak' },
+    { val: favLabel, label: 'Favourite mode' },
+    { val: avgMs ? (avgMs / 1000).toFixed(1) + 's' : '—', label: 'Avg. response' }
   ]
     .map(
       (s) => `<div class="stat-card">
-      <div class="stat-icon" style="color:${s.color}"><i class="ti ${s.icon}"></i></div>
-      <div class="stat-val">${s.val}</div>
-      <div class="stat-label">${s.label}</div>
+      <p class="stat-label">${s.label}</p>
+      <p class="stat-val">${s.val}</p>
     </div>`
     )
     .join('');
@@ -1420,46 +1489,40 @@ function renderDashboard() {
   }
   const vals = days.map((d) => appState.activity[d.key] || 0);
   const max = Math.max(...vals, 1);
-  const barColors = ['#3ecfb2', '#7b68ee', '#f06292', '#ffa552', '#52b8ff', '#a89cf7', '#7b68ee'];
   $('activityChart').innerHTML = days
     .map(
       (d, i) => `<div class="bar-wrap">
-        <div class="bar" style="height:${Math.max(3, Math.round((vals[i] / max) * 100))}%;background:${barColors[i]};opacity:${
-        vals[i] ? (i === 6 ? 1 : 0.7) : 0.25
+        <div class="bar" style="height:${Math.max(4, Math.round((vals[i] / max) * 100))}%;opacity:${
+        vals[i] ? 1 : 0.3
       }" title="${d.label}: ${vals[i]} messages"></div>
-        <div class="bar-label">${d.label.slice(0, 1)}</div>
+        <div class="bar-label">${d.label}</div>
       </div>`
     )
     .join('');
 
   const modeList = [
-    { k: 'think', label: 'Think', color: 'var(--think)', icon: 'ti-bulb' },
-    { k: 'research', label: 'Research', color: 'var(--research)', icon: 'ti-search' },
-    { k: 'create', label: 'Create', color: 'var(--create)', icon: 'ti-pencil' },
-    { k: 'execute', label: 'Execute', color: 'var(--execute)', icon: 'ti-rocket' }
+    { k: 'think', label: 'Think', color: 'var(--think)' },
+    { k: 'research', label: 'Research', color: 'var(--research)' },
+    { k: 'create', label: 'Create', color: 'var(--create)' },
+    { k: 'execute', label: 'Execute', color: 'var(--execute)' }
   ];
   const mTotal = Object.values(appState.modeCount).reduce((a, b) => a + b, 0) || 1;
   $('modeGrid').innerHTML = modeList
     .map((m) => {
-      const pct = Math.round(((appState.modeCount[m.k] || 0) / mTotal) * 100);
+      const count = appState.modeCount[m.k] || 0;
+      const pct = Math.round((count / mTotal) * 100);
       return `<div class="mode-stat">
-      <div class="mode-stat-icon" style="color:${m.color}"><i class="ti ${m.icon}"></i></div>
-      <div class="mode-stat-info">
-        <div class="mode-stat-name">${m.label}</div>
-        <div class="mode-stat-bar-wrap"><div class="mode-stat-bar" style="width:${pct}%;background:${m.color}"></div></div>
-      </div>
-      <div class="mode-stat-count">${pct}%</div>
+      <div class="mode-stat-name">${m.label} · ${count}</div>
+      <div class="mode-stat-bar-wrap"><div class="mode-stat-bar" style="width:${pct}%;background:${m.color}"></div></div>
     </div>`;
     })
     .join('');
 
   $('recentList').innerHTML =
     appState.conversations
-      .slice(0, 8)
+      .slice(0, 5)
       .map((c) => {
-        const color = modes[c.mode]?.color || 'var(--text3)';
         return `<div class="recent-item" style="cursor:pointer" onclick="openConversation('${c.id}')" role="button" tabindex="0">
-      <div class="recent-mode-dot" style="background:${color}"></div>
       <div class="recent-text">${escHtml(c.title || 'Untitled chat')}</div>
       <div class="recent-time">${timeLabel(c.updatedAt)}</div>
     </div>`;
@@ -1513,22 +1576,16 @@ function renderNews() {
     $('newsGrid').innerHTML = '<div style="grid-column:1/-1;color:var(--text3);padding:40px;text-align:center">No items in this category</div>';
     return;
   }
-  const catColor = { Tech: 'var(--news)', World: 'var(--research)', Science: 'var(--accent)', Business: 'var(--execute)' };
-  const urgIcon = { high: '🔴', medium: '🟡', low: '🔵' };
-  const urgLabel = { high: 'Breaking', medium: 'Developing', low: 'Update' };
+  const urgLabel = { high: 'Priority', medium: 'Developing', low: 'Briefing' };
   $('newsGrid').innerHTML = items
     .map(
       (item) => `
-    <div class="news-card fade-up" onclick="deepDive(this.dataset.title)" data-title="${escHtml(item.title)}" role="button" tabindex="0">
-      <div class="nc-stripe" style="background:${catColor[item.category] || 'var(--accent)'}"></div>
-      <div class="nc-cat-label" style="color:${catColor[item.category] || 'var(--accent)'}">${escHtml(item.category)}</div>
-      <div class="nc-title">${escHtml(item.title)}</div>
-      <div class="nc-summary">${escHtml(item.summary)}</div>
-      <div class="nc-footer">
-        <span class="nc-urgency">${urgIcon[item.urgency] || '🔵'} ${urgLabel[item.urgency] || 'Update'}</span>
-        <span class="nc-read-more">Deep dive <i class="ti ti-arrow-right" style="font-size:11px"></i></span>
-      </div>
-    </div>`
+    <article class="card news-card fade-up" onclick="deepDive(this.dataset.title)" data-title="${escHtml(item.title)}" role="button" tabindex="0">
+      <span class="badge">${escHtml(item.category)} · ${urgLabel[item.urgency] || 'Briefing'}</span>
+      <h2 class="news-title">${escHtml(item.title)}</h2>
+      <p class="news-summary secondary">${escHtml(item.summary)}</p>
+      <span class="pill news-more">Deep dive <i class="ti ti-arrow-right"></i></span>
+    </article>`
     )
     .join('');
 }
@@ -1583,6 +1640,7 @@ function onModelChange(model) {
   const provider = $('settingProvider').value || apiConfig.provider;
   apiConfig.models[provider] = model;
   localStorage.setItem(`aria_api_model_${provider}`, model);
+  syncComposerModel();
 }
 
 function populateModels(provider) {
@@ -1600,6 +1658,7 @@ function populateModels(provider) {
     apiConfig.models[provider] = chosen;
     localStorage.setItem(`aria_api_model_${provider}`, chosen);
   }
+  syncComposerModel();
 }
 
 /**
@@ -1817,20 +1876,26 @@ function stopRecording() {
 const themes = {
   dark: {
     '--bg': '#08080e', '--bg2': '#0f0f18', '--bg3': '#14141f', '--bg4': '#1a1a28',
+    '--s1': '#0f0f18', '--s2': '#14141f', '--s3': '#1a1a28', '--selected': '#25203d',
+    '--line': '#ffffff1a', '--edge': '#ffffff29',
     '--border': 'rgba(255,255,255,0.06)', '--border2': 'rgba(255,255,255,0.10)', '--border3': 'rgba(255,255,255,0.16)',
-    '--text': '#ede9ff', '--text2': '#8b88a8', '--text3': '#4e4c66',
+    '--text': '#ede9ff', '--text2': '#a29ebc', '--text3': '#6b6787',
     '--glow': 'rgba(123,104,238,0.12)', '--glow2': 'rgba(123,104,238,0.22)'
   },
   light: {
-    '--bg': '#f5f4ff', '--bg2': '#ffffff', '--bg3': '#eeedf8', '--bg4': '#e5e4f5',
-    '--border': 'rgba(0,0,0,0.07)', '--border2': 'rgba(0,0,0,0.11)', '--border3': 'rgba(0,0,0,0.18)',
-    '--text': '#1a1830', '--text2': '#5a587a', '--text3': '#9896b5',
+    '--bg': '#f5f4ff', '--bg2': '#ffffff', '--bg3': '#eeebfa', '--bg4': '#e5e4f5',
+    '--s1': '#ffffff', '--s2': '#ffffff', '--s3': '#eeebfa', '--selected': '#e9e1ff',
+    '--line': '#21163e24', '--edge': '#21163e42',
+    '--border': 'rgba(33,22,62,0.09)', '--border2': 'rgba(33,22,62,0.14)', '--border3': 'rgba(33,22,62,0.24)',
+    '--text': '#1a1830', '--text2': '#57516d', '--text3': '#8a849e',
     '--glow': 'rgba(123,104,238,0.08)', '--glow2': 'rgba(123,104,238,0.15)'
   },
   purple: {
-    '--bg': '#0d0820', '--bg2': '#130c2c', '--bg3': '#1a1138', '--bg4': '#221744',
-    '--border': 'rgba(200,180,255,0.08)', '--border2': 'rgba(200,180,255,0.13)', '--border3': 'rgba(200,180,255,0.2)',
-    '--text': '#f0ecff', '--text2': '#a898d8', '--text3': '#6658a8',
+    '--bg': '#0d0820', '--bg2': '#160f29', '--bg3': '#1c1333', '--bg4': '#261940',
+    '--s1': '#160f29', '--s2': '#1c1333', '--s3': '#261940', '--selected': '#332450',
+    '--line': '#ffffff1a', '--edge': '#ffffff29',
+    '--border': 'rgba(255,255,255,0.07)', '--border2': 'rgba(255,255,255,0.12)', '--border3': 'rgba(255,255,255,0.2)',
+    '--text': '#ede9ff', '--text2': '#a29ebc', '--text3': '#6b6685',
     '--glow': 'rgba(140,110,255,0.15)', '--glow2': 'rgba(140,110,255,0.28)'
   }
 };
@@ -1903,9 +1968,10 @@ function updateProfile() {
   const av = $('profileAv');
   const nameEl = $('profileName');
   const sub = document.querySelector('.profile-sub');
-  if (av) av.textContent = name[0].toUpperCase();
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (av) av.textContent = ((parts[0]?.[0] || 'U') + (parts[1]?.[0] || '')).toUpperCase();
   if (nameEl) nameEl.textContent = name;
-  if (sub) sub.textContent = appState.settings.userTitle || 'ARIA Pro';
+  if (sub) sub.textContent = appState.settings.userTitle || 'Personal workspace';
 }
 
 function syncSettingsUI() {
@@ -1930,6 +1996,7 @@ function syncSettingsUI() {
     const el = $(id);
     if (el) el.classList.toggle('on', Boolean(s[key]));
   });
+  syncComposerPreset();
   loadApiConfig();
 }
 
@@ -2186,6 +2253,7 @@ npm start</pre>
   applyFontSize(appState.settings.fontSize || 14);
   updateProfile();
   syncSettingsUI();
+  syncComposerModel();
 
   // Delegated message actions (copy / speak / regenerate / code copy)
   $('chatMessages').addEventListener('click', handleBubbleClick);
@@ -2277,7 +2345,7 @@ Object.assign(window, {
   toggleSidebar, toggleDrawer, setSidebar, openMobileSidebar, closeMobileSidebar,
   toggleOverflowMenu, closeOverflowMenu, runOverflow,
   switchMode, showView,
-  fillChip, onInputChange, handleInputKey, onSendClick, sendMessage, newChat,
+  fillChip, setDraft, onComposerPreset, onComposerModel, onInputChange, handleInputKey, onSendClick, sendMessage, newChat,
   filterHistory, clearAllHistory, openConversation,
   filterNews, loadNews, deepDive,
   onProviderChange, onModelChange, toggleApiKeyVisibility, onApiKeyInput,
