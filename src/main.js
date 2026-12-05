@@ -998,7 +998,7 @@ function buildAssistantEl(msg, idx, conv) {
       </div>`;
 
   div.innerHTML = `<div class="msg-row">
-      <div class="msg-av aria"><i class="ti ti-sparkles"></i></div>
+      <div class="msg-av aria"><img class="brand-logo" src="/logo.svg" alt=""></div>
       <div class="msg-content">
         <div class="msg-meta"><strong>ARIA</strong> <span class="msg-badge">${mode.label}</span>${meta}</div>
         <div class="msg-bubble aria-b" data-md="${idx}">${renderMarkdown(msg.content)}${
