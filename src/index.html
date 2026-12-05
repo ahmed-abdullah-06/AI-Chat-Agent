@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>ARIA — Adaptive Real-life Intelligence Agent</title>
   
   <!-- PWA & Mobile Meta Tags -->
@@ -22,13 +22,16 @@
 
 <div class="app" id="app">
 
-  <!-- SIDEBAR -->
-  <aside class="sidebar" id="sidebar">
+  <!-- SIDEBAR: brand header / one scrollable nav+history region / pinned profile -->
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
     <div class="sb-brand">
       <div class="sb-logo">A</div>
       <div class="sb-wordmark">ARIA</div>
-      <button class="sb-collapse" onclick="toggleSidebar()" title="Collapse sidebar">
+      <button class="sb-collapse" onclick="toggleSidebar()" title="Collapse sidebar" aria-label="Collapse sidebar">
         <i class="ti ti-layout-sidebar-left-collapse"></i>
+      </button>
+      <button class="sb-close" onclick="toggleSidebar()" title="Close menu" aria-label="Close menu">
+        <i class="ti ti-x"></i>
       </button>
     </div>
 
@@ -38,59 +41,63 @@
       </button>
     </div>
 
-    <div class="sb-section"><div class="sb-section-label">Modes</div></div>
-    <nav class="sb-nav">
-      <div class="nav-item active" id="nav-think" onclick="switchMode('think')">
-        <i class="ti ti-bulb ni-icon"></i>
-        <span class="ni-label">Think</span>
-        <div class="ni-dot" style="background:var(--think)"></div>
-      </div>
-      <div class="nav-item" id="nav-research" onclick="switchMode('research')">
-        <i class="ti ti-search ni-icon"></i>
-        <span class="ni-label">Research</span>
-        <div class="ni-dot" style="background:var(--research)"></div>
-      </div>
-      <div class="nav-item" id="nav-create" onclick="switchMode('create')">
-        <i class="ti ti-pencil ni-icon"></i>
-        <span class="ni-label">Create</span>
-        <div class="ni-dot" style="background:var(--create)"></div>
-      </div>
-      <div class="nav-item" id="nav-execute" onclick="switchMode('execute')">
-        <i class="ti ti-rocket ni-icon"></i>
-        <span class="ni-label">Execute</span>
-        <div class="ni-dot" style="background:var(--execute)"></div>
-      </div>
-    </nav>
+    <div class="sb-scroll" id="sbScroll">
+      <div class="sb-section sb-modes-section"><div class="sb-section-label">Modes</div></div>
+      <nav class="sb-nav sb-modes-nav" aria-label="Modes">
+        <div class="nav-item active" id="nav-think" onclick="switchMode('think')">
+          <i class="ti ti-bulb ni-icon"></i>
+          <span class="ni-label">Think</span>
+          <div class="ni-dot" style="background:var(--think)"></div>
+        </div>
+        <div class="nav-item" id="nav-research" onclick="switchMode('research')">
+          <i class="ti ti-search ni-icon"></i>
+          <span class="ni-label">Research</span>
+          <div class="ni-dot" style="background:var(--research)"></div>
+        </div>
+        <div class="nav-item" id="nav-create" onclick="switchMode('create')">
+          <i class="ti ti-pencil ni-icon"></i>
+          <span class="ni-label">Create</span>
+          <div class="ni-dot" style="background:var(--create)"></div>
+        </div>
+        <div class="nav-item" id="nav-execute" onclick="switchMode('execute')">
+          <i class="ti ti-rocket ni-icon"></i>
+          <span class="ni-label">Execute</span>
+          <div class="ni-dot" style="background:var(--execute)"></div>
+        </div>
+      </nav>
 
-    <div class="sb-section" style="margin-top:6px"><div class="sb-section-label">Views</div></div>
-    <nav class="sb-nav">
-      <div class="nav-item" id="nav-news" onclick="showView('news')">
-        <i class="ti ti-world ni-icon"></i>
-        <span class="ni-label">World Feed</span>
-        <div class="ni-dot" style="background:var(--news)"></div>
-      </div>
-      <div class="nav-item" id="nav-dash" onclick="showView('dash')">
-        <i class="ti ti-chart-bar ni-icon"></i>
-        <span class="ni-label">Dashboard</span>
-      </div>
-      <div class="nav-item" id="nav-settings" onclick="showView('settings')">
-        <i class="ti ti-settings ni-icon"></i>
-        <span class="ni-label">Settings</span>
-      </div>
-    </nav>
+      <div class="sb-section" style="margin-top:6px"><div class="sb-section-label">Views</div></div>
+      <nav class="sb-nav" aria-label="Views">
+        <div class="nav-item" id="nav-news" onclick="showView('news')">
+          <i class="ti ti-world ni-icon"></i>
+          <span class="ni-label">World Feed</span>
+          <div class="ni-dot" style="background:var(--news)"></div>
+        </div>
+        <div class="nav-item" id="nav-dash" onclick="showView('dash')">
+          <i class="ti ti-chart-bar ni-icon"></i>
+          <span class="ni-label">Dashboard</span>
+        </div>
+        <div class="nav-item" id="nav-settings" onclick="showView('settings')">
+          <i class="ti ti-settings ni-icon"></i>
+          <span class="ni-label">Settings</span>
+        </div>
+      </nav>
 
-    <div class="sb-section" style="margin-top:6px">
-      <div class="sb-section-label" style="display:flex;align-items:center;justify-content:space-between">
-        History
-        <button onclick="clearAllHistory()" style="font-size:10px;background:transparent;border:none;color:var(--text3);cursor:pointer;padding:0 2px">Clear</button>
+      <div class="sb-history-tools">
+        <div class="sb-section" style="margin-top:6px">
+          <div class="sb-section-label" style="display:flex;align-items:center;justify-content:space-between">
+            History
+            <button onclick="clearAllHistory()" style="font-size:10px;background:transparent;border:none;color:var(--text3);cursor:pointer;padding:0 2px">Clear</button>
+          </div>
+          <div class="sb-search">
+            <i class="ti ti-search"></i>
+            <input id="historySearch" type="search" placeholder="Search chats" oninput="filterHistory(this.value)" aria-label="Search conversations">
+          </div>
+        </div>
       </div>
-      <div class="sb-search">
-        <i class="ti ti-search"></i>
-        <input id="historySearch" type="search" placeholder="Search chats" oninput="filterHistory(this.value)" aria-label="Search conversations">
+      <div class="sb-history" id="historyList" role="list">
+        <div style="font-size:11px;color:var(--text3);padding:6px 8px">No history yet</div>
       </div>
-    </div>
-    <div class="sb-history" id="historyList" role="list">
-      <div style="font-size:11px;color:var(--text3);padding:6px 8px">No history yet</div>
     </div>
 
     <div class="sb-bottom">
@@ -124,22 +131,35 @@
           <span class="conn-dot" id="connDot"></span>
           <span id="connLabel">Online</span>
         </div>
-        <button class="tb-btn" id="voiceBtn" onclick="toggleVoice()" title="Voice input" aria-label="Voice input">
+        <!-- Desktop actions. On phones these collapse into one ⋯ menu. -->
+        <button class="tb-btn tb-voice" onclick="toggleVoice()" title="Voice input" aria-label="Voice input">
           <i class="ti ti-microphone"></i>
         </button>
         <div class="tb-divider"></div>
-        <button class="tb-btn" onclick="openShortcuts()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <button class="tb-btn tb-shortcuts" onclick="openShortcuts()" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
           <i class="ti ti-keyboard"></i>
         </button>
-        <button class="tb-btn" onclick="openExportModal()" title="Export chat" aria-label="Export chat">
+        <button class="tb-btn tb-export" onclick="openExportModal()" title="Export chat" aria-label="Export chat">
           <i class="ti ti-download"></i>
         </button>
-        <button class="tb-btn" onclick="newChat()" title="New chat" aria-label="New chat">
+        <button class="tb-btn tb-newchat" onclick="newChat()" title="New chat" aria-label="New chat">
           <i class="ti ti-plus"></i>
         </button>
-        <button class="tb-btn" id="themeBtn" onclick="cycleTheme()" title="Toggle theme" aria-label="Toggle theme">
+        <button class="tb-btn tb-theme" id="themeBtn" onclick="cycleTheme()" title="Toggle theme" aria-label="Toggle theme">
           <i class="ti ti-moon"></i>
         </button>
+        <div class="tb-overflow-wrap">
+          <button class="tb-btn tb-overflow" id="overflowBtn" onclick="toggleOverflowMenu()"
+                  title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">
+            <i class="ti ti-dots"></i>
+          </button>
+          <div class="topbar-menu hidden" id="topbarMenu" role="menu">
+            <button class="menu-item" role="menuitem" onclick="runOverflow('export')"><i class="ti ti-download"></i> Export chat</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('shortcuts')"><i class="ti ti-keyboard"></i> Shortcuts</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('theme')"><i class="ti ti-moon"></i> Toggle theme</button>
+            <button class="menu-item" role="menuitem" onclick="runOverflow('voice')"><i class="ti ti-microphone"></i> Voice input</button>
+          </div>
+        </div>
       </div>
     </div>
 

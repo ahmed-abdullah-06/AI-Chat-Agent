@@ -5,6 +5,12 @@
    ============================================================ */
 
 import { renderMarkdown, escapeHtml as escHtml, getCodeBlock } from './markdown.js';
+import {
+  isNearBottom,
+  pickRestoreConversation,
+  markInterruptedMessages,
+  nextDesktopSidebar
+} from './state-helpers.js';
 
 /* ------------------------------------------------------------------
    1. STATE
@@ -34,7 +40,12 @@ const appState = {
   historyQuery: '',
   recognition: null,
   isRecording: false,
-  sidebarCollapsed: false,
+  // Desktop sidebar intent. Drawer visibility is tracked separately so a
+  // breakpoint change can never leave a stale class behind.
+  sidebar: 'open',              // 'open' | 'collapsed'
+  drawerOpen: false,            // mobile-only, transient
+  lastConversationId: null,     // restore pointer that survives "New chat"
+  stickToBottom: true,          // streaming auto-follow opt-in
   pendingImages: [],
   settings: {
     enterToSend: true,
@@ -44,6 +55,7 @@ const appState = {
     theme: 'dark',
     fontSize: 14,
     defaultMode: 'think',
+    sidebar: 'open',
     userName: 'User',
     userTitle: '',
     streaming: true,
@@ -258,7 +270,9 @@ function serializeConversations(stripImages = false) {
       ...(m.ms ? { ms: m.ms } : {}),
       ...(m.ts ? { ts: m.ts } : {}),
       ...(m.mode ? { mode: m.mode } : {}),
-      ...(m.stopped ? { stopped: true } : {})
+      ...(m.stopped ? { stopped: true } : {}),
+      // Persisted mid-stream messages are marked "stopped" when restored.
+      ...(m.streaming ? { streaming: true } : {})
     }))
   }));
 }
@@ -268,6 +282,7 @@ function persist() {
     v: 2,
     conversations: serializeConversations(false),
     activeId: appState.activeId,
+    lastConversationId: appState.lastConversationId,
     modeCount: appState.modeCount,
     totalMsgs: appState.totalMsgs,
     sessions: appState.sessions,
@@ -303,6 +318,16 @@ const persistDebounced = (() => {
     t = setTimeout(persist, 400);
   };
 })();
+
+// Streaming can run for minutes; persisting every token would jank the UI and
+// hammer localStorage. Once a second is enough to survive a swipe-away.
+let lastStreamPersist = 0;
+function persistStreaming() {
+  const now = Date.now();
+  if (now - lastStreamPersist < 1000) return;
+  lastStreamPersist = now;
+  persist();
+}
 
 function migrateLegacy() {
   // v1 shape: {allHistory:[{id,mode,label,msgs,time}], modeCount, totalMsgs, sessions, settings}
@@ -350,8 +375,11 @@ function loadState() {
   if (!parsed) parsed = migrateLegacy();
 
   if (parsed && typeof parsed === 'object') {
-    appState.conversations = Array.isArray(parsed.conversations) ? parsed.conversations : [];
+    appState.conversations = markInterruptedMessages(
+      Array.isArray(parsed.conversations) ? parsed.conversations : []
+    );
     appState.activeId = parsed.activeId || null;
+    appState.lastConversationId = parsed.lastConversationId || null;
     appState.modeCount = { ...appState.modeCount, ...(parsed.modeCount || {}) };
     appState.totalMsgs = parsed.totalMsgs || 0;
     appState.sessions = parsed.sessions || 1;
@@ -449,11 +477,13 @@ function openConversation(id) {
   if (!conv) return;
   if (appState.isTyping) stopGeneration();
   appState.activeId = id;
+  appState.lastConversationId = id;
   if (conv.mode && modes[conv.mode]) switchMode(conv.mode, { keepView: true });
   renderConversation();
   renderConversationList();
   showView('chat');
   closeMobileSidebar();
+  persistDebounced();
 }
 
 function renameConversation(id) {
@@ -490,6 +520,13 @@ function deleteConversation(id) {
     appState.activeId = null;
     renderConversation();
   }
+  if (appState.lastConversationId === id) {
+    const newest = appState.conversations.reduce(
+      (best, c) => (!best || (c.updatedAt || 0) > (best.updatedAt || 0) ? c : best),
+      null
+    );
+    appState.lastConversationId = newest ? newest.id : null;
+  }
   renderConversationList();
   persist();
   toast('Chat deleted');
@@ -509,6 +546,7 @@ function clearAllHistory() {
   if (appState.isTyping) stopGeneration();
   appState.conversations = [];
   appState.activeId = null;
+  appState.lastConversationId = null;
   renderConversation();
   renderConversationList();
   persist();
@@ -519,36 +557,55 @@ function clearAllHistory() {
    7. SIDEBAR / VIEW SWITCHING
 ------------------------------------------------------------------ */
 
-function toggleSidebar() {
-  appState.sidebarCollapsed = !appState.sidebarCollapsed;
-  $('sidebar').classList.toggle('collapsed', appState.sidebarCollapsed);
-  syncDrawerToggle();
-}
+const MOBILE_MEDIA = '(max-width: 700px)';
+const mobileQuery = window.matchMedia(MOBILE_MEDIA);
+const isMobileViewport = () => mobileQuery.matches;
 
 /**
- * One control for both layouts: on mobile it opens the drawer overlay, on
- * desktop it collapses/expands the sidebar. (The in-sidebar collapse button
- * cannot fit in the 60px rail, so the topbar toggle is the way back.)
+ * The one owner of every sidebar/drawer class, ARIA state and body lock.
+ * Desktop: state is 'open' | 'collapsed'. Mobile: 'open' means the transient
+ * drawer is open, 'collapsed' means closed. The persisted desktop choice is
+ * never touched while the mobile drawer is being opened/closed.
  */
-function toggleDrawer() {
-  if (window.matchMedia('(max-width: 700px)').matches) {
-    if ($('sidebar').classList.contains('mobile-open')) closeMobileSidebar();
-    else openMobileSidebar();
+function setSidebar(state) {
+  const mobile = isMobileViewport();
+  if (mobile) {
+    appState.drawerOpen = state === 'open';
   } else {
-    toggleSidebar();
+    appState.drawerOpen = false;
+    appState.sidebar = state === 'collapsed' ? 'collapsed' : 'open';
   }
-}
 
-/** Keep the topbar toggle's icon/title honest and tooltip the icon rail. */
-function syncDrawerToggle() {
-  const collapsed = appState.sidebarCollapsed;
+  const sidebar = $('sidebar');
+  const overlay = $('sidebarOverlay');
   const btn = $('drawerToggle');
+  if (!sidebar) return;
+
+  const collapsed = !mobile && appState.sidebar === 'collapsed';
+  const drawer = mobile && appState.drawerOpen;
+
+  sidebar.classList.toggle('collapsed', collapsed);
+  sidebar.classList.toggle('mobile-open', drawer);
+  overlay?.classList.toggle('hidden', !drawer);
+  document.body.classList.toggle('drawer-open', drawer);
+  sidebar.setAttribute('aria-hidden', mobile && !drawer ? 'true' : 'false');
+
   if (btn) {
     const icon = btn.querySelector('i');
-    if (icon) icon.className = collapsed ? 'ti ti-layout-sidebar-left-expand' : 'ti ti-menu-2';
-    btn.title = collapsed ? 'Expand sidebar' : 'Open menu';
+    if (mobile) {
+      if (icon) icon.className = drawer ? 'ti ti-x' : 'ti ti-menu-2';
+      btn.title = drawer ? 'Close menu' : 'Open menu';
+      btn.setAttribute('aria-expanded', String(drawer));
+    } else {
+      if (icon) {
+        icon.className = collapsed ? 'ti ti-layout-sidebar-left-expand' : 'ti ti-menu-2';
+      }
+      btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+      btn.setAttribute('aria-expanded', String(!collapsed));
+    }
     btn.setAttribute('aria-label', btn.title);
   }
+
   // The rail hides the labels — expose them as native tooltips instead.
   document.querySelectorAll('#sidebar .nav-item').forEach((item) => {
     const label = item.querySelector('.ni-label')?.textContent.trim();
@@ -557,13 +614,41 @@ function syncDrawerToggle() {
     else item.removeAttribute('title');
   });
 }
+
+/** Ctrl+B and every sidebar button route through this single toggle. */
+function toggleSidebar() {
+  if (isMobileViewport()) {
+    setSidebar(appState.drawerOpen ? 'collapsed' : 'open');
+    return;
+  }
+  const next = nextDesktopSidebar(appState.sidebar);
+  setSidebar(next);
+  appState.settings.sidebar = next;
+  persistDebounced();
+}
+
+/** Backwards-compatible alias: the topbar hamburger uses the same toggle. */
+function toggleDrawer() {
+  toggleSidebar();
+}
+
+/** Crossing the breakpoint must never carry a stale class across. */
+function normalizeSidebarForViewport() {
+  if (isMobileViewport()) {
+    // Drawer closed, no desktop rail. Persisted desktop state is untouched.
+    setSidebar('collapsed');
+  } else {
+    setSidebar(appState.settings.sidebar === 'collapsed' ? 'collapsed' : 'open');
+  }
+  closeOverflowMenu();
+  renderChips();
+}
+
 function openMobileSidebar() {
-  $('sidebar').classList.add('mobile-open');
-  $('sidebarOverlay').classList.remove('hidden');
+  if (isMobileViewport()) setSidebar('open');
 }
 function closeMobileSidebar() {
-  $('sidebar').classList.remove('mobile-open');
-  $('sidebarOverlay').classList.add('hidden');
+  if (isMobileViewport() && appState.drawerOpen) setSidebar('collapsed');
 }
 
 function switchMode(mode, opts = {}) {
@@ -615,10 +700,16 @@ function showView(view) {
 ------------------------------------------------------------------ */
 
 function renderChips() {
-  const chips = modes[appState.currentMode]?.chips || [];
-  $('chipsRow').innerHTML = chips
-    .map((c) => `<button class="chip" onclick="fillChip(this.textContent)">${escHtml(c)}</button>`)
-    .join('');
+  const all = modes[appState.currentMode]?.chips || [];
+  // Mobile: at most two chips, in a horizontally scrollable row, so the
+  // welcome screen never pushes the input below the fold.
+  const chips = isMobileViewport() ? all.slice(0, 2) : all;
+  const row = $('chipsRow');
+  if (row) {
+    row.innerHTML = chips
+      .map((c) => `<button class="chip" onclick="fillChip(this.textContent)">${escHtml(c)}</button>`)
+      .join('');
+  }
 }
 function fillChip(text) {
   $('chatInput').value = text;
@@ -815,6 +906,7 @@ function renderConversation() {
   const frag = document.createDocumentFragment();
   conv.messages.forEach((m, i) => frag.appendChild(buildMessageEl(m, i)));
   cm.appendChild(frag);
+  appState.stickToBottom = true;
   scrollDown(true);
 }
 
@@ -826,10 +918,26 @@ function appendMessageEl(msg, idx) {
   return el;
 }
 
+/**
+ * Scroll to the newest message. `force` is only used for a brand-new user
+ * message / opening a conversation — streaming follows only while the reader
+ * is already at the bottom and has Auto-scroll enabled.
+ */
 function scrollDown(force = false) {
-  if (!force && !appState.settings.autoScroll) return;
   const cm = $('chatMessages');
+  if (!cm || cm.classList.contains('hidden')) return;
+  const allowed = force || (appState.settings.autoScroll && appState.stickToBottom);
+  if (!allowed) {
+    refreshScrollButton();
+    return;
+  }
+  appState.stickToBottom = true;
+  // Instant, not smooth: intermediate smooth-scroll events would otherwise
+  // look like the reader scrolling up and disable following.
+  const previous = cm.style.scrollBehavior;
+  cm.style.scrollBehavior = 'auto';
   cm.scrollTop = cm.scrollHeight;
+  cm.style.scrollBehavior = previous;
   $('scrollDownBtn')?.classList.add('hidden');
 }
 
@@ -974,8 +1082,11 @@ async function sendMessage() {
   const conv = ensureConversation();
   const isFirst = conv.messages.length === 0;
   if (isFirst && !conv.title) conv.title = conversationTitle(text);
-  conv.mode = appState.currentMode;
+  // Only a brand-new conversation adopts the current mode. Restored chats
+  // keep the mode they were saved with (switchMode already applied it).
+  if (isFirst) conv.mode = appState.currentMode;
   conv.updatedAt = Date.now();
+  appState.lastConversationId = conv.id;
 
   const userMsg = {
     role: 'user',
@@ -991,11 +1102,15 @@ async function sendMessage() {
 
   showChatMessages();
   appendMessageEl(userMsg, conv.messages.length - 1);
+  // A new message always jumps to the latest turn, even if the reader had
+  // scrolled up while the previous answer streamed.
+  scrollDown(true);
 
   appState.totalMsgs++;
   appState.modeCount[conv.mode] = (appState.modeCount[conv.mode] || 0) + 1;
   bumpActivity();
   renderConversationList();
+  persist();
   playSound('send');
 
   if (trayHadImages && apiConfig.provider === 'anthropic') {
@@ -1028,8 +1143,18 @@ async function requestReply(conv) {
     paintQueued = true;
     requestAnimationFrame(() => {
       paintQueued = false;
+      const cm = $('chatMessages');
+      // Replacing the bubble's innerHTML can make the browser's scroll
+      // anchoring drift. While the reader is scrolled up, keep their exact
+      // position across every paint; only follow when stickToBottom is true.
+      const anchorTop = cm ? cm.scrollTop : 0;
       if (mdEl) mdEl.innerHTML = renderMarkdown(msg.content) + '<span class="cursor-blink"></span>';
-      if (appState.settings.autoScroll) scrollDown(true);
+      if (cm && !appState.stickToBottom) cm.scrollTop = anchorTop;
+      // Follow only when the reader is already at the bottom. If they scrolled
+      // up, the viewport must not move — but the jump-to-latest button appears.
+      scrollDown();
+      refreshScrollButton();
+      persistStreaming();
     });
   };
 
@@ -1042,7 +1167,18 @@ async function requestReply(conv) {
       el.remove();
       if (!conv.messages.length) renderConversation();
     } else {
-      el.replaceWith(buildMessageEl(msg, idx));
+      // Update the existing bubble in place instead of replacing the element:
+      // replacement detaches the node and can shift the scroll position above
+      // the viewport. Keeping the same node lets scroll anchoring do its job.
+      const cm = $('chatMessages');
+      const previousTop = cm ? cm.scrollTop : 0;
+      const fresh = buildMessageEl(msg, idx);
+      el.className = fresh.className;
+      el.dataset.idx = fresh.dataset.idx;
+      el.innerHTML = fresh.innerHTML;
+      if (cm && !appState.stickToBottom) cm.scrollTop = previousTop;
+      scrollDown();
+      refreshScrollButton();
       playSound('recv');
     }
     conv.updatedAt = Date.now();
@@ -1050,7 +1186,7 @@ async function requestReply(conv) {
       appState.sumMs += msg.ms;
       appState.msCount++;
     }
-    persistDebounced();
+    persist();
     renderConversationList();
   };
 
@@ -1090,6 +1226,14 @@ async function requestReply(conv) {
     if (aborted) {
       finish(Boolean(msg.content));
       if (!msg.content) toast('Generation stopped');
+    } else if (msg.content) {
+      // The connection dropped after some text arrived (or the tab is being
+      // closed mid-stream). Never throw away the partial answer: keep it,
+      // mark it stopped, and explain the failure.
+      msg.stopped = true;
+      finish(false);
+      showErrorBubble(error.message || 'The connection was interrupted.', conv);
+      console.error('Chat error:', error);
     } else {
       // Roll back the empty placeholder and surface a retryable error bubble.
       conv.messages.splice(idx, 1);
@@ -1651,9 +1795,9 @@ function toggleVoice() {
   recognition.onend = () => stopRecording();
   recognition.start();
   appState.isRecording = true;
-  btn.classList.add('recording');
+  btn?.classList.add('recording');
   inpBtn?.classList.add('recording');
-  btn.innerHTML = '<i class="ti ti-microphone-off"></i>';
+  if (btn) btn.innerHTML = '<i class="ti ti-microphone-off"></i>';
   toast('Listening… speak now');
 }
 
@@ -1912,6 +2056,27 @@ function closeShortcuts() {
   $('shortcutsModal').classList.add('hidden');
 }
 
+/* ---- Mobile topbar overflow menu -------------------------------------- */
+function toggleOverflowMenu() {
+  const menu = $('topbarMenu');
+  const btn = $('overflowBtn');
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !willOpen);
+  btn?.setAttribute('aria-expanded', String(willOpen));
+}
+function closeOverflowMenu() {
+  $('topbarMenu')?.classList.add('hidden');
+  $('overflowBtn')?.setAttribute('aria-expanded', 'false');
+}
+function runOverflow(action) {
+  closeOverflowMenu();
+  if (action === 'export') openExportModal();
+  else if (action === 'shortcuts') openShortcuts();
+  else if (action === 'theme') cycleTheme();
+  else if (action === 'voice') toggleVoice();
+}
+
 function setConnection(online) {
   const pill = $('connPill');
   const label = $('connLabel');
@@ -1921,6 +2086,16 @@ function setConnection(online) {
 }
 
 function onScrollChat() {
+  const cm = $('chatMessages');
+  if (!cm) return;
+  // Any scroll event that does not end at the bottom means the reader moved
+  // the viewport (wheel/touch/keyboard/scrollbar). Our own programmatic
+  // scrolls always land at the bottom, so they can never disable following.
+  appState.stickToBottom = isNearBottom({
+    scrollHeight: cm.scrollHeight,
+    scrollTop: cm.scrollTop,
+    clientHeight: cm.clientHeight
+  });
   refreshScrollButton();
 }
 
@@ -1949,7 +2124,10 @@ function registerShortcuts() {
       if (appState.isTyping) stopGeneration();
       closeExportModal();
       closeShortcuts();
+      closeOverflowMenu();
+      const drawerWasOpen = appState.drawerOpen;
       closeMobileSidebar();
+      if (drawerWasOpen) $('drawerToggle')?.focus();
     } else if (e.key === '?' && !inField) {
       openShortcuts();
     }
@@ -1980,9 +2158,27 @@ npm start</pre>
   migrateRetiredModels();
   loadState();
 
-  // Structure
-  renderChips();
+  const params = new URLSearchParams(location.search);
+  const forceNew = params.get('action') === 'new';
+  const requestedView = params.get('view');
+
+  // Restore the last real conversation, even when the previous tab was closed
+  // on an empty "New chat" draft. ?action=new is the only way to force welcome.
+  appState.activeId = pickRestoreConversation({
+    conversations: appState.conversations,
+    activeId: appState.activeId,
+    lastConversationId: appState.lastConversationId,
+    forceNew
+  });
+  const restored = activeConv();
+  if (restored) appState.lastConversationId = restored.id;
+
+  // Structure. Apply the restored conversation's mode before painting it so
+  // sendMessage() never has a reason to overwrite conv.mode.
+  normalizeSidebarForViewport();
   renderConversationList();
+  const startMode = restored && modes[restored.mode] ? restored.mode : appState.settings.defaultMode || 'think';
+  switchMode(startMode, { keepView: true });
   renderConversation();
 
   // Appearance + preferences
@@ -1990,9 +2186,6 @@ npm start</pre>
   applyFontSize(appState.settings.fontSize || 14);
   updateProfile();
   syncSettingsUI();
-
-  const defaultMode = appState.settings.defaultMode || 'think';
-  if (defaultMode !== 'think') switchMode(defaultMode, { keepView: true });
 
   // Delegated message actions (copy / speak / regenerate / code copy)
   $('chatMessages').addEventListener('click', handleBubbleClick);
@@ -2027,10 +2220,21 @@ npm start</pre>
     toast('You are offline — messages will fail until you reconnect', 'error');
   });
 
-  // Flush state before the tab closes
+  // Flush state before the tab closes. Mobile browsers often skip pagehide,
+  // so visibilitychange/freeze cover swiped-away tabs too.
   window.addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') persist();
+  });
+  document.addEventListener('freeze', persist);
+
+  // Breakpoints: normalize both layouts so classes can never go stale.
+  if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', normalizeSidebarForViewport);
+  else mobileQuery.addListener(normalizeSidebarForViewport);
+
+  // Close the mobile overflow menu when tapping anywhere else.
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#topbarMenu') && !e.target.closest('#overflowBtn')) closeOverflowMenu();
   });
 
   // Server metadata (health + provider/model catalog)
@@ -2052,6 +2256,17 @@ npm start</pre>
   style.textContent = '@keyframes spin{to{transform:rotate(360deg)}}';
   document.head.appendChild(style);
 
+  // PWA manifest shortcuts (?action=new, ?view=news) were previously dead.
+  if (requestedView === 'news') showView('news');
+  else if (forceNew) showView('chat');
+  if (forceNew || requestedView) {
+    try {
+      history.replaceState(null, '', location.pathname + location.hash);
+    } catch (e) {
+      /* file:// or sandboxed context */
+    }
+  }
+
   $('chatInput').focus();
 }
 
@@ -2059,7 +2274,8 @@ npm start</pre>
    23. EXPOSE FOR INLINE HTML HANDLERS
 ------------------------------------------------------------------ */
 Object.assign(window, {
-  toggleSidebar, toggleDrawer, openMobileSidebar, closeMobileSidebar,
+  toggleSidebar, toggleDrawer, setSidebar, openMobileSidebar, closeMobileSidebar,
+  toggleOverflowMenu, closeOverflowMenu, runOverflow,
   switchMode, showView,
   fillChip, onInputChange, handleInputKey, onSendClick, sendMessage, newChat,
   filterHistory, clearAllHistory, openConversation,

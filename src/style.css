@@ -62,7 +62,18 @@ input, textarea { font-family: inherit; }
 ::-webkit-scrollbar-thumb { background: var(--border3); border-radius: 4px; }
 
 /* ---- LAYOUT ---- */
-.app { display: flex; height: 100vh; position: relative; overflow: hidden; }
+/* 100dvh keeps the composer above the real mobile browser toolbar; the vh
+   line is the fallback for browsers that do not understand dvh yet. Safe-area
+   padding keeps content out of notches and the home indicator. */
+.app {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body.drawer-open { overflow: hidden; }
 
 /* ---- SIDEBAR ---- */
 .sidebar {
@@ -71,11 +82,38 @@ input, textarea { font-family: inherit; }
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
   flex-shrink: 0;
+  min-height: 0;
   transition: width var(--transition), transform var(--transition);
   position: relative; z-index: 100;
   overflow: hidden;
 }
 .sidebar.collapsed { width: 60px; }
+
+/* One scrollable middle zone: Modes + Views + History move together. The
+   profile footer is a separate flex child and can never cover History. */
+.sb-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+.sb-history-tools {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg2);
+}
+.sb-close {
+  display: none;
+  margin-left: auto; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 8px;
+  background: transparent; border: 1px solid var(--border2);
+  color: var(--text2); align-items: center; justify-content: center;
+  font-size: 16px;
+}
 
 /* Collapsed = a clean 60px icon rail (desktop only). The in-sidebar collapse
    button cannot fit at 60px, so it is hidden here and the topbar toggle
@@ -162,7 +200,9 @@ input, textarea { font-family: inherit; }
   padding: 1px 5px; border-radius: 20px; flex-shrink: 0;
 }
 
-.sb-history { flex: 1; overflow-y: auto; padding: 4px 8px; }
+/* The parent .sb-scroll owns scrolling; History must keep its natural height
+   so it is never squeezed to a few pixels on short phones. */
+.sb-history { flex: 0 0 auto; overflow: visible; padding: 4px 8px 10px; min-height: 0; }
 .hist-day-label { font-size: 10px; color: var(--text3); padding: 8px 8px 3px; font-weight: 500; }
 .hist-item {
   display: flex; align-items: center; gap: 7px;
@@ -224,6 +264,22 @@ input, textarea { font-family: inherit; }
 .tb-btn.active { background: var(--glow); border-color: var(--accent); color: var(--accent2); }
 .tb-btn.recording { background: rgba(240,98,146,0.12); border-color: var(--create); color: var(--create); }
 .tb-divider { width: 1px; height: 20px; background: var(--border2); }
+.tb-overflow-wrap { position: relative; display: none; }
+.tb-overflow { display: none; }
+.topbar-menu {
+  position: absolute; top: 40px; right: 0; z-index: 400;
+  min-width: 188px; padding: 6px;
+  background: var(--bg2); border: 1px solid var(--border3);
+  border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,0.4);
+}
+.menu-item {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 10px 11px; border-radius: 8px; border: none;
+  background: transparent; color: var(--text2); font-size: 13px;
+  text-align: left; transition: background var(--transition), color var(--transition);
+}
+.menu-item:hover { background: var(--bg3); color: var(--text); }
+.menu-item i { font-size: 16px; width: 18px; text-align: center; }
 
 /* ---- CONTENT ---- */
 .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -262,9 +318,11 @@ input, textarea { font-family: inherit; }
 .wm-pill:hover { transform: translateY(-2px); }
 
 .chat-messages {
-  flex: 1; overflow-y: auto; padding: 20px;
+  flex: 1; overflow-y: auto; overflow-x: hidden; padding: 20px;
   display: flex; flex-direction: column; gap: 18px;
-  scroll-behavior: smooth;
+  /* Keep anchored content still when the streaming bubble grows. Auto-scroll
+     is handled explicitly by main.js, never by smooth-scroll side effects. */
+  overflow-anchor: auto;
 }
 
 .msg-group { max-width: 720px; margin: 0 auto; width: 100%; }
@@ -592,28 +650,140 @@ input, textarea { font-family: inherit; }
 @keyframes fadeUp { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
 
 /* ---- MOBILE ---- */
+/* Always present in every state/viewport — it is the only way back when the
+   desktop sidebar is a 60px rail. */
 .mobile-toggle {
-  display: none; width: 32px; height: 32px; border-radius: 8px;
+  display: flex; width: 32px; height: 32px; border-radius: 8px;
   background: transparent; border: 1px solid var(--border2);
   color: var(--text2); align-items: center; justify-content: center;
   font-size: 16px; cursor: pointer; margin-right: 6px;
+  flex-shrink: 0;
 }
 .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 99; }
 
 @media (max-width: 700px) {
   .sidebar {
-    position: fixed; top: 0; left: 0; bottom: 0;
+    position: fixed; top: 0; left: 0;
+    height: 100vh; height: 100dvh; bottom: auto;
     transform: translateX(-100%); z-index: 200;
-    width: var(--sidebar-w) !important;
+    width: min(var(--sidebar-w), 88vw) !important;
+    padding-top: env(safe-area-inset-top);
     box-shadow: 4px 0 24px rgba(0,0,0,0.4);
+    overflow: hidden;
   }
   .sidebar.mobile-open { transform: translateX(0); }
   .sidebar-overlay { display: block; }
   .mobile-toggle { display: flex; }
   .sb-collapse { display: none; }
-  .stat-grid { grid-template-columns: repeat(2,1fr); }
+  .sb-close { display: flex; }
+  .sb-bottom { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+
+  /* Modes become one compact 4-icon segmented row, saving ~150px of height. */
+  .sb-modes-section { padding: 8px 8px 2px; }
+  .sb-modes-section .sb-section-label { display: none; }
+  .sb-modes-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .sb-modes-nav .nav-item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 44px;
+    padding: 7px 2px;
+    margin: 0;
+    text-align: center;
+    font-size: 10px;
+  }
+  .sb-modes-nav .ni-icon { width: auto; font-size: 17px; }
+  .sb-modes-nav .ni-label { flex: none; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .sb-modes-nav .ni-dot { display: none; }
+
+  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-right { gap: 4px; min-width: 0; }
+  .topbar-mode { min-width: 0; }
+  .topbar-mode span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb-voice, .tb-shortcuts, .tb-export, .tb-newchat, .tb-theme, .tb-divider { display: none !important; }
+  .tb-overflow-wrap, .tb-overflow { display: flex; }
+  .tb-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .conn-pill { min-height: 34px; }
+
+  .stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
   .mode-grid { grid-template-columns: 1fr; }
   .news-grid { grid-template-columns: 1fr; }
+  .stat-grid, .mode-grid, .news-grid, .chart-card { max-width: 100%; }
+
+  /* Welcome + suggestions: no vertical pile-up, no overlap with the input. */
+  .welcome-screen {
+    justify-content: flex-start;
+    padding: 22px 16px 8px;
+    gap: 16px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .welcome-logo { width: 52px; height: 52px; border-radius: 15px; font-size: 20px; }
+  .welcome-title { font-size: 22px; }
+  .welcome-sub { font-size: 13px; }
+  .welcome-modes {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .welcome-modes::-webkit-scrollbar { display: none; }
+  .wm-pill { flex: 0 0 auto; }
+  .chips-area { padding: 0 16px 8px; }
+  .chips-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .chips-row::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; min-height: 44px; }
+
+  /* Bubbles and media stay inside the viewport; scroll inside the block. */
+  .chat-messages { padding: 14px 12px; gap: 14px; }
+  .msg-group { max-width: 100%; }
+  .msg-row { gap: 8px; }
+  .msg-bubble { max-width: 100%; padding: 10px 12px; }
+  .msg-images img { max-width: 100%; }
+  .code-block, .code-block pre, .md table { max-width: 100%; }
+  .code-block pre { -webkit-overflow-scrolling: touch; }
+  .msg-act-btn { min-height: 44px; }
+  .hist-item { min-height: 44px; }
+  .nav-item { min-height: 44px; }
+
+  .chat-textarea { font-size: 16px; } /* prevents iOS focus zoom */
+  .input-area { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .input-wrap { padding: 8px 8px 8px 12px; gap: 6px; }
+  .inp-btn, .send-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .scroll-down { bottom: 128px; width: 44px; height: 44px; }
+
+  /* Single-column panels; nothing clipped at 320px. */
+  .panel-view, .settings-view { padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); }
+  .panel-title { font-size: 16px; }
+  .settings-section { max-width: 100%; }
+  .setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+  .setting-row > * { min-width: 0; }
+  .setting-row .select-input, .select-input { width: 100%; min-width: 0; max-width: 100%; }
+  .range-wrap { min-width: 0; width: 100%; }
+  .profile-edit { max-width: 100%; }
+  .news-toolbar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .news-toolbar::-webkit-scrollbar { display: none; }
+  .filter-btn { flex: 0 0 auto; min-height: 44px; }
+  .live-badge { margin-left: 0; }
+  .danger-btn, .save-btn, .ghost-btn { max-width: 100%; }
+  .modal { width: calc(100vw - 28px); max-width: calc(100vw - 28px); }
 }
 
 /* ---- SCROLLBAR COLORS ---- */
