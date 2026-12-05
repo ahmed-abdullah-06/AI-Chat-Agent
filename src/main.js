@@ -593,6 +593,19 @@ const MOBILE_MEDIA = '(max-width: 700px)';
 const mobileQuery = window.matchMedia(MOBILE_MEDIA);
 const isMobileViewport = () => mobileQuery.matches;
 
+function syncVisualViewportLayout() {
+  const app = $('app');
+  const viewport = window.visualViewport;
+  if (!app) return;
+  if (!viewport || !isMobileViewport()) {
+    app.style.removeProperty('--visual-viewport-height');
+    app.style.removeProperty('--visual-viewport-top');
+    return;
+  }
+  app.style.setProperty('--visual-viewport-height', `${viewport.height}px`);
+  app.style.setProperty('--visual-viewport-top', `${viewport.offsetTop}px`);
+}
+
 /**
  * The one owner of every sidebar/drawer class, ARIA state and body lock.
  * Desktop: state is 'open' | 'collapsed'. Mobile: 'open' means the transient
@@ -2290,6 +2303,13 @@ npm start</pre>
     return;
   }
 
+  syncVisualViewportLayout();
+  window.addEventListener('resize', syncVisualViewportLayout);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncVisualViewportLayout);
+    window.visualViewport.addEventListener('scroll', syncVisualViewportLayout);
+  }
+
   migrateRetiredModels();
   loadState();
 
@@ -2365,8 +2385,17 @@ npm start</pre>
   document.addEventListener('freeze', persist);
 
   // Breakpoints: normalize both layouts so classes can never go stale.
-  if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', normalizeSidebarForViewport);
-  else mobileQuery.addListener(normalizeSidebarForViewport);
+  if (mobileQuery.addEventListener) {
+    mobileQuery.addEventListener('change', () => {
+      normalizeSidebarForViewport();
+      syncVisualViewportLayout();
+    });
+  } else {
+    mobileQuery.addListener(() => {
+      normalizeSidebarForViewport();
+      syncVisualViewportLayout();
+    });
+  }
 
   // Close the mobile overflow menu when tapping anywhere else.
   document.addEventListener('click', (e) => {

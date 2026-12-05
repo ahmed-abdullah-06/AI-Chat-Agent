@@ -1140,6 +1140,11 @@ kbd {
 }
 
 @media (max-width: 700px) {
+  .app {
+    position: fixed; top: var(--visual-viewport-top, 0px);
+    left: 0; right: 0; height: var(--visual-viewport-height, 100dvh);
+  }
+
   .sidebar {
     position: fixed; top: 0; left: 0;
     height: 100vh; height: 100dvh; bottom: auto;
