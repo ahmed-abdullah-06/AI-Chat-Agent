@@ -972,13 +972,16 @@ function buildAssistantEl(msg, idx, conv) {
   const meta = timeBits.length ? `<span class="meta-time"> · ${timeBits.join(' · ')}</span>` : '';
 
   const isLast = idx === (conv?.messages.length || 0) - 1;
-  const actions =
-    streaming || !isLast
-      ? ''
-      : `<div class="msg-actions">
+  const actions = streaming
+    ? ''
+    : `<div class="msg-actions">
         <button class="msg-act-btn" data-act="copy" data-idx="${idx}" title="Copy"><i class="ti ti-copy"></i> Copy</button>
-        <button class="msg-act-btn" data-act="speak" data-idx="${idx}" title="Read aloud"><i class="ti ti-volume"></i> Speak</button>
-        <button class="msg-act-btn regenerate" data-act="regen" data-idx="${idx}" title="Regenerate"><i class="ti ti-refresh"></i> Regenerate</button>
+        ${
+          isLast
+            ? `<button class="msg-act-btn" data-act="speak" data-idx="${idx}" title="Read aloud"><i class="ti ti-volume"></i> Speak</button>
+        <button class="msg-act-btn regenerate" data-act="regen" data-idx="${idx}" title="Regenerate"><i class="ti ti-refresh"></i> Regenerate</button>`
+            : ''
+        }
       </div>`;
 
   div.innerHTML = `<div class="msg-row">
