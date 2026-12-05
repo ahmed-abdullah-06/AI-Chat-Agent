@@ -7,11 +7,14 @@
    The app ships zero third-party requests, so the shell works fully offline.
 */
 
-const CACHE_NAME = 'aria-cache-v8';
+const CACHE_NAME = 'aria-cache-v9';
 const SHELL = [
   '/',
   '/index.html',
   '/logo.svg',
+  '/aria-favicon-64.png',
+  '/aria-icon-192.png',
+  '/aria-icon-512.png',
   '/manifest.json',
   '/vendor/fonts/fonts.css',
   '/vendor/icons/tabler-icons.min.css'
