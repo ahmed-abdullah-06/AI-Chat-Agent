@@ -7,7 +7,7 @@
    The app ships zero third-party requests, so the shell works fully offline.
 */
 
-const CACHE_NAME = 'aria-cache-v7';
+const CACHE_NAME = 'aria-cache-v8';
 const SHELL = [
   '/',
   '/index.html',
