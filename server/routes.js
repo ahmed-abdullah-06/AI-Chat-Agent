@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { logger } from './logger.js';
 import { ApiError, badRequest } from './errors.js';
-import { PROVIDERS, chat, chatStream, isKnownProvider, listModels, resolveApiKey, parseJsonResponse, sanitizeNews, fetchLiveModels, needsKey, isConfigured, pingLocal, localReachableSnapshot } from './providers.js';
+import { PROVIDERS, chat, chatStream, isKnownProvider, listModels, resolveApiKey, parseJsonResponse, sanitizeNews, NEWS_CATEGORIES, fetchLiveModels, needsKey, isConfigured, pingLocal, localReachableSnapshot } from './providers.js';
 import { validateChatBody, validateNewsBody } from './validate.js';
 import { mockNews } from './news-fallback.js';
 
@@ -154,12 +154,15 @@ export function registerRoutes(app) {
       return ok(res, { news: mockNews, source: 'fallback' });
     }
 
+    const itemsPerCategory = 3;
     const prompt =
-      'Return ONLY a valid JSON array, no markdown, no commentary. Generate exactly 12 realistic, ' +
-      'diverse, current world news items. Each object must have exactly these keys: ' +
+      'Return ONLY a valid JSON array, no markdown, no commentary. Generate exactly ' +
+      `${NEWS_CATEGORIES.length * itemsPerCategory} concise, diverse world-news briefing items, with exactly ` +
+      `${itemsPerCategory} items in each category: ${NEWS_CATEGORIES.join(', ')}. Each object must have exactly these keys: ` +
       'title (string, max 12 words), summary (string, max 25 words), ' +
-      'category (exactly one of: Tech, World, Science, Business), ' +
-      'urgency (exactly one of: high, medium, low). Make them feel real and current.';
+      `category (exactly one of: ${NEWS_CATEGORIES.join(', ')}), ` +
+      'urgency (exactly one of: high, medium, low). Do not invent specific market prices, returns, ticker targets, ' +
+      'breaking events, or trading recommendations. Market-category summaries are general context, not live data or advice.';
 
     try {
       const result = await chat({
@@ -168,10 +171,12 @@ export function registerRoutes(app) {
         messages: [{ role: 'user', content: prompt }],
         apiKey,
         temperature: 0.8,
-        maxTokens: 2048
+        maxTokens: 4096
       });
       const news = sanitizeNews(parseJsonResponse(result.reply));
-      if (!news.length) throw new ApiError(502, 'Model returned an empty feed.', 'bad_model_output');
+      if (NEWS_CATEGORIES.some((category) => !news.some((item) => item.category === category))) {
+        throw new ApiError(502, 'Model returned an incomplete feed.', 'bad_model_output');
+      }
       return ok(res, { news, source: provider });
     } catch (error) {
       logger.warn('news: generation failed, serving fallback', { message: error.message });

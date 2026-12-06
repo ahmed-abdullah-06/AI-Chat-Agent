@@ -7,7 +7,7 @@
 
 ARIA is a **production-grade, multi-provider AI chat workspace**. One polished web app,
 one secure proxy server, four working modes — streaming answers, conversation history,
-image attachments, live world feed, analytics, and a fully installable offline PWA.
+image attachments, an AI-generated world feed, analytics, and a fully installable offline PWA.
 
 > No API key ever ships in client code. Keys are entered by the user in Settings
 > (stored in their browser) or configured once on the server — the proxy handles both.
@@ -51,7 +51,9 @@ image attachments, live world feed, analytics, and a fully installable offline P
 - **Key-less local mode** — point `LOCAL_BASE_URL` at any OpenAI-compatible server
   (Ollama, LM Studio, llama.cpp, vLLM); installed models are discovered live and
   nothing leaves your machine
-- Automatic **World Feed**: 12 AI-generated news cards with graceful mock fallback
+- Automatic **World Feed**: up to 24 AI-generated briefings across Tech, World, Science,
+  Business, Finance, Crypto, Forex, and Stock Market, with sample fallback items. Market
+  coverage is not live pricing or investment advice.
 
 **Product quality**
 - Real analytics: totals, day streak, 7-day activity chart, mode breakdown, average latency
@@ -156,7 +158,7 @@ Base URL: `http://localhost:3000`
 | `GET` | `/api/models` | Provider + model catalog for the UI |
 | `POST` | `/api/chat` | Non-streaming completion → `{ ok, reply, model, ms }` |
 | `POST` | `/api/chat/stream` | Streaming completion → SSE events |
-| `POST` | `/api/news` | 12-item world feed (mock fallback if no key) |
+| `POST` | `/api/news` | Categorized world and market briefings (sample fallback if no key) |
 
 ### Headers
 

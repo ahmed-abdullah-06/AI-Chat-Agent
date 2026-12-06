@@ -638,7 +638,7 @@ export function parseJsonResponse(text) {
   }
 }
 
-const NEWS_CATEGORIES = ['Tech', 'World', 'Science', 'Business'];
+export const NEWS_CATEGORIES = ['Tech', 'World', 'Science', 'Business', 'Finance', 'Crypto', 'Forex', 'Stock Market'];
 const NEWS_URGENCY = ['high', 'medium', 'low'];
 
 /** Keep only well-formed news items and enforce the contract the UI expects. */
@@ -653,5 +653,5 @@ export function sanitizeNews(raw) {
       urgency: NEWS_URGENCY.includes(item.urgency) ? item.urgency : 'medium'
     }))
     .filter((item) => item.title && item.summary)
-    .slice(0, 12);
+    .slice(0, 24);
 }

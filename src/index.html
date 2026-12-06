@@ -273,7 +273,7 @@
         <div class="view-head">
           <p class="eyebrow">ARIA workspace</p>
           <h1 class="view-title">World Feed</h1>
-          <p class="view-sub">Sample stories for exploring the research workflow.</p>
+          <p class="view-sub">AI-generated briefings across world news and markets. Market coverage is not live pricing or investment advice.</p>
         </div>
         <div class="news-toolbar">
           <button class="filter-btn active" onclick="filterNews('all',this)">All</button>
@@ -281,7 +281,11 @@
           <button class="filter-btn" onclick="filterNews('World',this)">World</button>
           <button class="filter-btn" onclick="filterNews('Science',this)">Science</button>
           <button class="filter-btn" onclick="filterNews('Business',this)">Business</button>
-          <div class="live-badge"><div class="live-dot"></div> Live</div>
+          <button class="filter-btn" onclick="filterNews('Finance',this)">Finance</button>
+          <button class="filter-btn" onclick="filterNews('Crypto',this)">Crypto</button>
+          <button class="filter-btn" onclick="filterNews('Forex',this)">Forex</button>
+          <button class="filter-btn" onclick="filterNews('Stock Market',this)">Stock Market</button>
+          <div class="live-badge">AI briefings</div>
           <button class="tb-btn" onclick="loadNews()" title="Refresh" aria-label="Refresh feed"><i class="ti ti-refresh"></i></button>
         </div>
         <div class="news-grid" id="newsGrid">

@@ -1,4 +1,4 @@
-// Fallback World Feed used when no API key is configured or the provider fails.
+// Sample World Feed used when no API key is configured or the provider fails.
 export const mockNews = [
   { title: 'Gemini 2.5 Pro released with 2M token context window', summary: 'Google rolls out its latest model featuring native multimodal capabilities and ultra-long reasoning capacity.', category: 'Tech', urgency: 'high' },
   { title: 'Global fusion energy consortium reports record energy yield', summary: 'Scientists achieve sustained high-efficiency plasma confinement for over five minutes in the latest tokamak test.', category: 'Science', urgency: 'high' },
@@ -11,5 +11,9 @@ export const mockNews = [
   { title: 'Quantum key distribution link secured between London and New York', summary: 'Financial institutions deploy the first commercially viable transatlantic quantum-secure channel.', category: 'Tech', urgency: 'high' },
   { title: 'International treaty signed for ethical robotic systems', summary: 'Thirty nations aligned on binding guidelines restricting offensive capabilities in autonomous hardware.', category: 'World', urgency: 'medium' },
   { title: 'Semiconductor maker announces $40B fabrication plant expansion', summary: 'The facility aims to produce next-generation 1.4nm chips to ease AI hardware shortages.', category: 'Business', urgency: 'medium' },
-  { title: 'Biotech firm begins human trials for universal flu vaccine', summary: 'An mRNA therapy targets genetic structures common across all major seasonal influenza strains.', category: 'Science', urgency: 'medium' }
+  { title: 'Biotech firm begins human trials for universal flu vaccine', summary: 'An mRNA therapy targets genetic structures common across all major seasonal influenza strains.', category: 'Science', urgency: 'medium' },
+  { title: 'Sample finance briefing: Banking and interest-rate trends', summary: 'Illustrative fallback only. Check current reporting and official financial sources for real market developments.', category: 'Finance', urgency: 'medium' },
+  { title: 'Sample crypto briefing: Digital-asset market themes', summary: 'Illustrative fallback only. This is not a live price update or investment recommendation.', category: 'Crypto', urgency: 'medium' },
+  { title: 'Sample forex briefing: Currency-market factors', summary: 'Illustrative fallback only. Check a live market source for current exchange rates.', category: 'Forex', urgency: 'medium' },
+  { title: 'Sample stock market briefing: Equity-market themes', summary: 'Illustrative fallback only. Check a live market source for current prices and reporting.', category: 'Stock Market', urgency: 'medium' }
 ];

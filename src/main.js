@@ -1627,7 +1627,7 @@ async function loadNews() {
     appState.newsItems = data.news || [];
     renderNews();
     if (String(data.source || '').startsWith('fallback')) {
-      toast('Showing fallback feed — add an API key for a live feed', 'info');
+      toast('Showing sample stories — configure an AI provider for generated briefings', 'info');
     } else {
       toast('Feed updated', 'success');
     }

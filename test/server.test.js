@@ -110,8 +110,10 @@ test('POST /api/news falls back to the mock feed without keys', async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.source, 'fallback');
-  assert.equal(body.news.length, 12);
-  assert.ok(body.news.every((n) => n.title && n.summary && ['Tech', 'World', 'Science', 'Business'].includes(n.category)));
+  assert.equal(body.news.length, 16);
+  const categories = ['Tech', 'World', 'Science', 'Business', 'Finance', 'Crypto', 'Forex', 'Stock Market'];
+  assert.ok(body.news.every((n) => n.title && n.summary && categories.includes(n.category)));
+  assert.ok(categories.every((category) => body.news.some((item) => item.category === category)));
 });
 
 test('unknown API routes return JSON 404', async () => {
@@ -146,10 +148,22 @@ test('sanitizeNews normalises hostile model output', () => {
   assert.equal(clean[1].category, 'Tech');
 });
 
-test('sanitizeNews unwraps object envelopes and caps at 12', () => {
+test('sanitizeNews preserves financial and market categories', () => {
+  const categories = ['Finance', 'Crypto', 'Forex', 'Stock Market'];
+  const clean = sanitizeNews(categories.map((category) => ({
+    title: `${category} briefing`,
+    summary: 'General context only.',
+    category
+  })));
+  assert.deepEqual(clean.map((item) => item.category), categories);
+});
+
+test('sanitizeNews unwraps object envelopes and caps at 24', () => {
   const items = Array.from({ length: 20 }, (_, i) => ({ title: `Item ${i}`, summary: `Summary ${i}`, category: 'Tech', urgency: 'low' }));
-  assert.equal(sanitizeNews({ news: items }).length, 12);
-  assert.equal(sanitizeNews({ items }).length, 12);
+  assert.equal(sanitizeNews({ news: items }).length, 20);
+  assert.equal(sanitizeNews({ items }).length, 20);
+  const extended = Array.from({ length: 30 }, (_, i) => ({ title: `Item ${i}`, summary: `Summary ${i}`, category: 'Crypto', urgency: 'low' }));
+  assert.equal(sanitizeNews(extended).length, 24);
 });
 
 test('parseJsonResponse survives markdown fences and preamble', () => {
