@@ -16,18 +16,27 @@ image attachments, an AI-generated world feed, analytics, and a fully installabl
 
 ## Table of contents
 
-- [Highlights](#highlights)
-- [Quick start](#quick-start)
-- [Architecture](#architecture)
-- [The four modes](#the-four-modes)
-- [API reference](#api-reference)
-- [Configuration](#configuration)
-- [Testing](#testing)
-- [Deployment](#deployment)
-- [Security](#security)
-- [Project structure](#project-structure)
-- [Roadmap](#roadmap)
-- [License](#license)
+- [ARIA — Adaptive Real-life Intelligence Agent](#aria--adaptive-real-life-intelligence-agent)
+  - [Table of contents](#table-of-contents)
+  - [Highlights](#highlights)
+  - [Quick start](#quick-start)
+  - [Architecture](#architecture)
+  - [The four modes](#the-four-modes)
+  - [API reference](#api-reference)
+    - [Headers](#headers)
+    - [`POST /api/chat`](#post-apichat)
+    - [`POST /api/chat/stream` (SSE)](#post-apichatstream-sse)
+    - [Error envelope](#error-envelope)
+  - [Configuration](#configuration)
+  - [Testing](#testing)
+  - [Deployment](#deployment)
+    - [Docker](#docker)
+    - [Any Node host (Render, Railway, Fly.io, VPS…)](#any-node-host-render-railway-flyio-vps)
+    - [Notes](#notes)
+  - [Security](#security)
+  - [Project structure](#project-structure)
+  - [Roadmap](#roadmap)
+  - [License](#license)
 
 ---
 
@@ -129,7 +138,7 @@ self-hosted fonts/icon font).
 `providers.js` (provider adapters + streaming), `validate.js` (payload rules),
 `errors.js` (typed errors), `config.js` / `logger.js` (settings, structured logs).
 
-Legacy experiments (`ARIA/` Python FastAPI backend, `Agent app 3f/`) are kept for
+Legacy experiments (`ARIA/` Python FastAPI backend, `agent-app-3f/`) are kept for
 reference and are not part of the production path.
 
 ---
