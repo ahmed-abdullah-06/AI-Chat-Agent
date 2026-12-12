@@ -9,7 +9,8 @@ import {
   isNearBottom,
   pickRestoreConversation,
   markInterruptedMessages,
-  nextDesktopSidebar
+  nextDesktopSidebar,
+  sanitizeImport
 } from './state-helpers.js';
 
 /* ------------------------------------------------------------------
@@ -273,7 +274,11 @@ function serializeConversations(stripImages = false) {
       ...(m.ts ? { ts: m.ts } : {}),
       ...(m.mode ? { mode: m.mode } : {}),
       ...(m.stopped ? { stopped: true } : {}),
-      // Persisted mid-stream messages are marked "stopped" when restored.
+      ...(m.interrupted ? { interrupted: true } : {}),
+      ...(m.interrupted && m.interruptReason ? { interruptReason: m.interruptReason } : {}),
+      ...(m.truncated ? { truncated: true } : {}),
+      ...(m.truncated && m.truncatedMaxTokens ? { truncatedMaxTokens: m.truncatedMaxTokens } : {}),
+      // Persisted mid-stream messages are marked interrupted when restored.
       ...(m.streaming ? { streaming: true } : {})
     }))
   }));
@@ -489,10 +494,10 @@ function renderConversationList() {
           const icon = modes[c.mode]?.icon || 'ti-message';
           const color = modes[c.mode]?.color || 'var(--text3)';
           const active = c.id === appState.activeId ? ' active' : '';
-          return `<div class="hist-item${active}" data-conv="${c.id}" role="listitem" title="${escHtml(c.title || 'Untitled chat')}">
+          return `<div class="hist-item${active}" data-conv="${escHtml(c.id)}" role="listitem" title="${escHtml(c.title || 'Untitled chat')}">
             <i class="ti ${icon}" style="color:${color}"></i>
             <span class="hist-item-label">${escHtml(c.title || 'Untitled chat')}</span>
-            <button class="hist-del" data-del="${c.id}" title="Delete chat" aria-label="Delete chat"><i class="ti ti-x"></i></button>
+            <button class="hist-del" data-del="${escHtml(c.id)}" title="Delete chat" aria-label="Delete chat"><i class="ti ti-x"></i></button>
           </div>`;
         })
         .join('');
@@ -957,7 +962,12 @@ function buildUserEl(msg, idx) {
   div.dataset.idx = idx;
   const images =
     msg.images && msg.images.length
-      ? `<div class="msg-images">${msg.images.map((im) => `<img src="data:${im.mimeType};base64,${im.data}" alt="Attachment">`).join('')}</div>`
+      ? `<div class="msg-images">${msg.images
+          .map((im) => {
+            const src = typeof im === 'string' ? im : `data:${im.mimeType};base64,${im.data}`;
+            return `<img src="${escHtml(src)}" alt="Attachment">`;
+          })
+          .join('')}</div>`
       : '';
   const ts = appState.settings.showTimestamp ? `<span class="meta-time"> · ${timeLabel(msg.ts)}</span>` : '';
   div.innerHTML = `<div class="msg-row user-row">
@@ -1004,7 +1014,31 @@ function buildAssistantEl(msg, idx, conv) {
         <div class="msg-bubble aria-b" data-md="${idx}">${renderMarkdown(msg.content)}${
           streaming ? '<span class="cursor-blink"></span>' : ''
         }</div>
-        ${msg.stopped ? '<div class="stop-note"><i class="ti ti-player-stop"></i> Stopped by you</div>' : ''}
+        ${
+          msg.stopped
+            ? '<div class="stop-note"><i class="ti ti-player-stop"></i> Stopped by you</div>'
+            : ''
+        }
+        ${
+          msg.interrupted && !streaming
+            ? `<div class="interrupt-note"><div><i class="ti ti-alert-triangle"></i> Response interrupted: ${escHtml(
+                msg.interruptReason || 'The connection was interrupted.'
+              )}</div><div class="interrupt-actions">
+                <button class="msg-act-btn" data-act="continue" data-idx="${idx}">Continue</button>
+                <button class="msg-act-btn" data-act="retry" data-idx="${idx}">Retry</button>
+              </div></div>`
+            : ''
+        }
+        ${
+          msg.truncated && !msg.interrupted && !streaming
+            ? `<div class="interrupt-note truncate-note"><div><i class="ti ti-alert-triangle"></i> Reached the max length (${Number(
+                msg.truncatedMaxTokens || appState.settings.maxTokens || 0
+              )} tokens)</div><div class="interrupt-actions">
+                <button class="msg-act-btn" data-act="continue" data-idx="${idx}">Continue</button>
+                <button class="msg-act-btn" data-act="settings" data-idx="${idx}">Settings</button>
+              </div></div>`
+            : ''
+        }
         ${actions}
       </div>
     </div>`;
@@ -1141,11 +1175,12 @@ function stopGeneration() {
   }
 }
 
-async function readSse(res, { onDelta }) {
+async function readSse(res, { onDelta, onTruncated }) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let done = null;
+  let truncated = null;
   while (true) {
     const { done: finished, value } = await reader.read();
     if (finished) break;
@@ -1156,6 +1191,7 @@ async function readSse(res, { onDelta }) {
       let event = 'message';
       let data = '';
       for (const line of chunk.split(/\r?\n/)) {
+        if (line.startsWith(':')) continue; // SSE keep-alive comment
         if (line.startsWith('event:')) event = line.slice(6).trim();
         else if (line.startsWith('data:')) data += line.slice(5).trim();
       }
@@ -1167,11 +1203,33 @@ async function readSse(res, { onDelta }) {
         continue;
       }
       if (event === 'delta' && parsed.text) onDelta(parsed.text);
-      else if (event === 'done') done = parsed;
-      else if (event === 'error') throw Object.assign(new Error(parsed.error || 'Generation failed.'), { code: parsed.code });
+      else if (event === 'truncated') {
+        truncated = parsed;
+        onTruncated?.(parsed);
+      } else if (event === 'done') done = parsed;
+      else if (event === 'error') {
+        throw Object.assign(new Error(parsed.error || 'Generation failed.'), {
+          code: parsed.code,
+          status: parsed.status
+        });
+      }
     }
   }
-  return done;
+  return { done, truncated };
+}
+
+/** Never surface a raw abort/guard token in the UI. */
+function friendlyErrorMessage(error) {
+  const message = String(error?.message || '').trim();
+  const code = String(error?.code || '');
+  if (/^(upstream_timeout|upstream_first_byte_timeout|upstream_idle_timeout|upstream_max_duration)$/.test(message)) {
+    return 'The provider stopped responding. Try again or pick a faster model.';
+  }
+  if (/abort/i.test(message) || code === 'client_aborted') return 'The connection was interrupted.';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
+    return 'The connection was interrupted. Check your network and try again.';
+  }
+  return message || 'Something went wrong. Try again.';
 }
 
 /** Non-streaming request used as a fallback and when streaming is disabled. */
@@ -1269,15 +1327,39 @@ async function sendMessage() {
   await requestReply(conv);
 }
 
-async function requestReply(conv) {
+async function requestReply(conv, options = {}) {
   conv = conv || activeConv();
   if (!conv) return;
 
-  const msg = { role: 'assistant', content: '', mode: conv.mode, ts: Date.now(), streaming: true };
-  conv.messages.push(msg);
-  const idx = conv.messages.length - 1;
-  const el = appendMessageEl(msg, idx);
-  const mdEl = el.querySelector(`[data-md="${idx}"]`);
+  const appendTo = options.appendTo && conv.messages.includes(options.appendTo) ? options.appendTo : null;
+  const extraMessages = Array.isArray(options.extraMessages) ? options.extraMessages : [];
+  let msg;
+  let idx;
+  let el;
+  let mdEl;
+  if (appendTo) {
+    // Continue an interrupted/truncated answer in place. Keep the existing
+    // partial text and append the new tokens to the same bubble.
+    msg = appendTo;
+    idx = conv.messages.indexOf(msg);
+    delete msg.interrupted;
+    delete msg.interruptReason;
+    delete msg.truncated;
+    delete msg.truncatedMaxTokens;
+    delete msg.stopped;
+    msg.streaming = true;
+    renderConversation();
+    el = $('chatMessages').querySelector(`.msg-group[data-idx="${idx}"]`);
+    if (!el) el = appendMessageEl(msg, idx);
+    mdEl = el.querySelector(`[data-md="${idx}"]`);
+  } else {
+    msg = { role: 'assistant', content: '', mode: conv.mode, ts: Date.now(), streaming: true };
+    conv.messages.push(msg);
+    idx = conv.messages.length - 1;
+    el = appendMessageEl(msg, idx);
+    mdEl = el.querySelector(`[data-md="${idx}"]`);
+  }
+  const beforeLength = msg.content.length;
 
   appState.isTyping = true;
   setSendState('stop');
@@ -1340,6 +1422,11 @@ async function requestReply(conv) {
 
   try {
     const payload = buildPayload(conv);
+    if (extraMessages.length) payload.messages = [...payload.messages, ...extraMessages];
+
+    const applyReply = (text) => {
+      msg.content = appendTo ? msg.content + text : text;
+    };
 
     if (appState.settings.streaming) {
       const res = await fetch('/api/chat/stream', {
@@ -1351,7 +1438,7 @@ async function requestReply(conv) {
 
       if (res.status === 404) {
         // Older proxy without the streaming endpoint — fall back to a plain request.
-        msg.content = await fetchPlainReply(payload, controller.signal);
+        applyReply(await fetchPlainReply(payload, controller.signal));
       } else if (!res.ok || !res.body) {
         let data = {};
         try {
@@ -1361,32 +1448,52 @@ async function requestReply(conv) {
         }
         throw new Error(data.error || `Server error ${res.status}`);
       } else {
-        await readSse(res, { onDelta: (t) => { msg.content += t; paint(); } });
+        let truncation = null;
+        const result = await readSse(res, {
+          onDelta: (t) => {
+            msg.content += t;
+            paint();
+          },
+          onTruncated: (info) => {
+            truncation = info;
+          }
+        });
+        if (!result.done) throw new Error('The connection was interrupted before the response finished.');
+        if (truncation) {
+          msg.truncated = true;
+          msg.truncatedMaxTokens = truncation.maxTokens || payload.maxTokens || appState.settings.maxTokens;
+        }
       }
     } else {
-      msg.content = await fetchPlainReply(payload, controller.signal);
+      applyReply(await fetchPlainReply(payload, controller.signal));
     }
 
-    if (!msg.content.trim()) throw new Error('The model returned an empty response.');
+    if (!msg.content.trim() || (appendTo && msg.content.length === beforeLength)) {
+      throw new Error('The model returned an empty response.');
+    }
     finish(false);
   } catch (error) {
     const aborted = controller.signal.aborted;
+    const friendly = friendlyErrorMessage(error);
     if (aborted) {
+      // The Stop button is the only path that may use the "Stopped by you"
+      // label; a network/upstream failure is an interruption.
       finish(Boolean(msg.content));
       if (!msg.content) toast('Generation stopped');
     } else if (msg.content) {
-      // The connection dropped after some text arrived (or the tab is being
-      // closed mid-stream). Never throw away the partial answer: keep it,
-      // mark it stopped, and explain the failure.
-      msg.stopped = true;
+      // Keep the partial answer and let the user Continue exactly where the
+      // provider stopped, or Retry from scratch.
+      msg.interrupted = true;
+      msg.interruptReason = friendly;
+      delete msg.truncated;
+      delete msg.truncatedMaxTokens;
       finish(false);
-      showErrorBubble(error.message || 'The connection was interrupted.', conv);
       console.error('Chat error:', error);
     } else {
       // Roll back the empty placeholder and surface a retryable error bubble.
       conv.messages.splice(idx, 1);
       el.remove();
-      showErrorBubble(error.message || 'Something went wrong.', conv);
+      showErrorBubble(friendly, conv);
       console.error('Chat error:', error);
     }
   } finally {
@@ -1430,6 +1537,35 @@ function retryLast() {
   });
   if (!conv.messages.some((m) => m.role === 'user')) return;
   requestReply(conv);
+}
+
+/** Restart a failed/truncated answer from scratch, discarding the partial text. */
+function retryMessage(idx) {
+  const conv = activeConv();
+  if (!conv || appState.isTyping) return;
+  const target = Number(idx);
+  if (Number.isNaN(target) || !conv.messages[target] || conv.messages[target].role !== 'assistant') return;
+  conv.messages.splice(target);
+  renderConversation();
+  if (!conv.messages.some((m) => m.role === 'user')) return;
+  requestReply(conv);
+}
+
+/**
+ * Continue an interrupted/truncated answer. The partial text stays as the
+ * assistant turn, a single continuation instruction is appended to the wire
+ * payload, and the reply is appended to the same bubble.
+ */
+function continueMessage(idx) {
+  const conv = activeConv();
+  if (!conv || appState.isTyping) return;
+  const target = Number(idx);
+  const msg = conv.messages[target];
+  if (!msg || msg.role !== 'assistant') return;
+  requestReply(conv, {
+    appendTo: msg,
+    extraMessages: [{ role: 'user', content: "Continue exactly where you stopped, don't repeat." }]
+  });
 }
 
 function regenerate(idx) {
@@ -1511,10 +1647,14 @@ function handleBubbleClick(e) {
   const msg = conv.messages[idx];
   if (!msg) return;
 
-  if (action.dataset.act === 'edit') editMessage(idx);
-  else if (action.dataset.act === 'copy') copyToClipboard(msg.content);
-  else if (action.dataset.act === 'speak') speakText(msg.content);
-  else if (action.dataset.act === 'regen') regenerate(idx);
+  const act = action.dataset.act;
+  if (act === 'edit') editMessage(idx);
+  else if (act === 'copy') copyToClipboard(msg.content);
+  else if (act === 'speak') speakText(msg.content);
+  else if (act === 'regen') regenerate(idx);
+  else if (act === 'continue') continueMessage(idx);
+  else if (act === 'retry') retryMessage(idx);
+  else if (act === 'settings') showView('settings');
 }
 
 /* ------------------------------------------------------------------
@@ -1601,7 +1741,7 @@ function renderDashboard() {
     appState.conversations
       .slice(0, 5)
       .map((c) => {
-        return `<div class="recent-item" style="cursor:pointer" onclick="openConversation('${c.id}')" role="button" tabindex="0">
+        return `<div class="recent-item" style="cursor:pointer" data-conv="${escHtml(c.id)}" role="button" tabindex="0">
       <div class="recent-text">${escHtml(c.title || 'Untitled chat')}</div>
       <div class="recent-time">${timeLabel(c.updatedAt)}</div>
     </div>`;
@@ -1686,10 +1826,34 @@ function onProviderChange(provider) {
   // payload object can never disagree with what Settings shows on screen.
   apiConfig.provider = provider;
   localStorage.setItem('aria_api_provider', provider);
+  syncTemperatureRange();
   populateModels(provider);
   syncApiKeyField(provider);
   // Refresh the picker from the provider's live catalog for this key.
   fetchLiveModelsFor(provider);
+}
+
+/**
+ * Anthropic rejects temperature > 1. Keep the slider honest for that provider
+ * (max 1, stored value clamped) and restore 0-2 for everyone else. The composer
+ * "Advanced" preset is 1.0, so it keeps working for both ranges.
+ */
+function syncTemperatureRange() {
+  const range = $('tempRange');
+  if (!range) return;
+  const max = apiConfig.provider === 'anthropic' ? 1 : 2;
+  let value = Number(appState.settings.temperature);
+  if (!Number.isFinite(value)) value = 0.7;
+  value = Math.max(0, Math.min(max, value));
+  if (value !== Number(appState.settings.temperature)) {
+    appState.settings.temperature = value;
+    persistDebounced();
+  }
+  range.max = String(max);
+  range.value = String(value);
+  const label = $('tempVal');
+  if (label) label.textContent = value.toFixed(1);
+  syncComposerPreset();
 }
 
 /**
@@ -2019,8 +2183,13 @@ function setDefaultMode(value) {
 }
 
 function onTemperature(value) {
-  const v = Number(value);
+  const max = apiConfig.provider === 'anthropic' ? 1 : 2;
+  let v = Number(value);
+  if (!Number.isFinite(v)) v = 0.7;
+  v = Math.max(0, Math.min(max, v));
   appState.settings.temperature = v;
+  const range = $('tempRange');
+  if (range) range.value = String(v);
   $('tempVal').textContent = v.toFixed(1);
   persistDebounced();
 }
@@ -2153,6 +2322,24 @@ function importData() {
   $('importInput').click();
 }
 
+/** Convert a validated data-URL string into the shape the chat payload uses. */
+function importedImageObject(url) {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i.exec(url);
+  return match ? { mimeType: match[1], data: match[2] } : null;
+}
+
+function normalizeImportedConversations(conversations) {
+  return conversations.map((conv) => ({
+    ...conv,
+    messages: conv.messages.map((msg) => {
+      if (!msg.images || !msg.images.length) return msg;
+      const images = msg.images.map(importedImageObject).filter(Boolean);
+      const { images: _raw, ...rest } = msg;
+      return images.length ? { ...rest, images } : rest;
+    })
+  }));
+}
+
 function handleImportFile(files) {
   const file = files && files[0];
   if (!file) return;
@@ -2160,13 +2347,33 @@ function handleImportFile(files) {
   reader.onload = () => {
     try {
       const data = JSON.parse(reader.result);
-      if (data.app !== 'aria' || !Array.isArray(data.conversations)) throw new Error('Not an ARIA export file');
-      if (!confirm(`Import ${data.conversations.length} conversation(s)? They will be added to your current history.`)) return;
-      appState.conversations = [...data.conversations, ...appState.conversations].slice(0, MAX_CONVERSATIONS);
-      if (data.stats) {
-        appState.totalMsgs = Math.max(appState.totalMsgs, data.stats.totalMsgs || 0);
-        appState.modeCount = { ...appState.modeCount, ...(data.stats.modeCount || {}) };
-        appState.activity = { ...data.stats.activity, ...appState.activity };
+      const result = sanitizeImport(
+        data,
+        appState.conversations.map((c) => c.id),
+        modes
+      );
+      if (!result.ok) {
+        toast(result.error || 'Import failed', 'error');
+        return;
+      }
+      if (!result.conversations.length) {
+        toast('No conversations found in that file', 'error');
+        return;
+      }
+      if (!confirm(`Import ${result.conversations.length} conversation(s)? They will be added to your current history.`)) {
+        return;
+      }
+      const imported = normalizeImportedConversations(result.conversations);
+      appState.conversations = [...imported, ...appState.conversations].slice(0, MAX_CONVERSATIONS);
+      const stats = result.stats || {};
+      if (stats.totalMsgs !== undefined) {
+        appState.totalMsgs = Math.max(appState.totalMsgs, stats.totalMsgs);
+      }
+      if (stats.modeCount) {
+        appState.modeCount = { ...appState.modeCount, ...stats.modeCount };
+      }
+      if (stats.activity) {
+        appState.activity = { ...stats.activity, ...appState.activity };
       }
       renderConversationList();
       persist();
@@ -2361,6 +2568,19 @@ npm start</pre>
   $('historyList').addEventListener('dblclick', (e) => {
     const item = e.target.closest('[data-conv]');
     if (item) renameConversation(item.dataset.conv);
+  });
+
+  // Dashboard recent list: same delegated pattern, no ids in inline handlers.
+  $('recentList').addEventListener('click', (e) => {
+    const item = e.target.closest('[data-conv]');
+    if (item) openConversation(item.dataset.conv);
+  });
+  $('recentList').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const item = e.target.closest('[data-conv]');
+    if (!item) return;
+    e.preventDefault();
+    openConversation(item.dataset.conv);
   });
 
   registerShortcuts();

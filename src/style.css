@@ -1117,6 +1117,17 @@ kbd {
   display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--execute);
   margin-top: 8px;
 }
+.interrupt-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 9px;
+  padding: 9px 11px; font-size: 12px; color: var(--text2);
+  background: rgba(240,98,146,0.07); border: 1px solid rgba(240,98,146,0.24); border-radius: 9px;
+}
+.interrupt-note > div:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.interrupt-note .interrupt-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.interrupt-note .msg-act-btn { opacity: 1; }
+.truncate-note {
+  background: rgba(255,193,7,0.07); border-color: rgba(255,193,7,0.26);
+}
 
 /* ---- ANIMATIONS ---- */
 .fade-up { animation: fadeUp 0.3s ease both; }
