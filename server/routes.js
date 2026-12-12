@@ -124,11 +124,25 @@ export function registerRoutes(app) {
 
     sseInit(res);
     const started = Date.now();
+    // Proxies/CDNs often close connections that are quiet for 30-60s. A
+    // harmless SSE comment keeps them open without adding client-visible events.
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 15000);
     sseSend(res, 'meta', { provider: parsed.provider, model: parsed.model || PROVIDERS[parsed.provider].defaultModel });
 
+    let truncated = false;
     try {
-      const stream = chatStream({ ...parsed, apiKey, signal: controller.signal });
+      const stream = chatStream({
+        ...parsed,
+        apiKey,
+        signal: controller.signal,
+        onTruncated: () => {
+          truncated = true;
+        }
+      });
       for await (const delta of stream) sseSend(res, 'delta', { text: delta });
+      if (truncated) sseSend(res, 'truncated', { maxTokens: parsed.maxTokens || null });
       sseSend(res, 'done', { ms: Date.now() - started });
       logger.info('chat.stream', { provider: parsed.provider, ms: Date.now() - started });
     } catch (error) {
@@ -140,6 +154,7 @@ export function registerRoutes(app) {
         sseSend(res, 'error', { error: error.message || 'Generation failed.', code: error.code || 'internal_error', status });
       }
     } finally {
+      clearInterval(keepAlive);
       res.end();
     }
   }));

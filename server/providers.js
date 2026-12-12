@@ -324,6 +324,95 @@ function makeSignal(timeoutMs) {
   };
 }
 
+function formatDuration(ms) {
+  return ms < 1000 ? `${Math.max(1, Math.round(ms))}ms` : `${Math.round(ms / 1000)}s`;
+}
+
+/**
+ * A streaming answer can legitimately run for minutes, so a single wall-clock
+ * deadline over the whole response is wrong (it killed healthy long answers).
+ * Instead enforce three independent limits through one AbortController:
+ *   - first byte: the provider must start answering at all
+ *   - idle: no chunk for too long (reset on every read)
+ *   - absolute: a hard cap for a runaway stream
+ */
+function makeStreamGuard(provider) {
+  const controller = new AbortController();
+  const limits = config.limits;
+  let kind = null;
+  let firstByteTimer = setTimeout(() => trip('upstream_first_byte_timeout'), limits.firstByteTimeoutMs);
+  let idleTimer = null;
+  const maxTimer = setTimeout(() => trip('upstream_max_duration'), limits.streamMaxMs);
+
+  function clearTimer(timer) {
+    if (timer) clearTimeout(timer);
+    return null;
+  }
+
+  function timeoutError(nextKind) {
+    const label = PROVIDERS[provider].label;
+    if (nextKind === 'upstream_first_byte_timeout') {
+      return new ApiError(
+        504,
+        `${label} didn't start responding within ${formatDuration(limits.firstByteTimeoutMs)}. Try again or pick a faster model.`,
+        'upstream_first_byte_timeout'
+      );
+    }
+    if (nextKind === 'upstream_idle_timeout') {
+      return new ApiError(
+        504,
+        `${label} stopped sending data for ${formatDuration(limits.streamIdleTimeoutMs)}. Try again or pick a faster model.`,
+        'upstream_idle_timeout'
+      );
+    }
+    return new ApiError(
+      504,
+      `${label} ran for longer than ${formatDuration(limits.streamMaxMs)} and was stopped. Try again or pick a faster model.`,
+      'upstream_max_duration'
+    );
+  }
+
+  function trip(nextKind) {
+    if (controller.signal.aborted || kind) return;
+    kind = nextKind;
+    // The reason is the user-facing error itself. request()/sseTextStream()
+    // surface it verbatim, so raw guard names never reach the client.
+    controller.abort(timeoutError(nextKind));
+  }
+
+  function touch() {
+    if (controller.signal.aborted) return;
+    firstByteTimer = clearTimer(firstByteTimer);
+    idleTimer = clearTimer(idleTimer);
+    idleTimer = setTimeout(() => trip('upstream_idle_timeout'), limits.streamIdleTimeoutMs);
+  }
+
+  function done() {
+    firstByteTimer = clearTimer(firstByteTimer);
+    idleTimer = clearTimer(idleTimer);
+    clearTimeout(maxTimer);
+  }
+
+  function attach(parent) {
+    if (!parent) return () => {};
+    const onAbort = () => {
+      if (controller.signal.aborted) return;
+      controller.abort(parent.reason ?? new Error('client_aborted'));
+    };
+    if (parent.aborted) onAbort();
+    else parent.addEventListener('abort', onAbort, { once: true });
+    return () => parent.removeEventListener('abort', onAbort);
+  }
+
+  return {
+    signal: controller.signal,
+    touch,
+    done,
+    attach,
+    timeoutError: () => (kind ? timeoutError(kind) : null)
+  };
+}
+
 async function request(url, init, provider) {
   let res;
   try {
@@ -331,6 +420,8 @@ async function request(url, init, provider) {
   } catch (err) {
     if (init.signal?.aborted) {
       const reason = init.signal.reason;
+      // Streaming guard failures are already friendly, typed ApiErrors.
+      if (reason instanceof ApiError) throw reason;
       if (reason && String(reason.message).includes('client_aborted')) throw err;
       throw new ApiError(504, `${PROVIDERS[provider].label} did not respond in time. Try again.`, 'upstream_timeout');
     }
@@ -355,13 +446,26 @@ async function request(url, init, provider) {
 }
 
 /** Incremental Server-Sent Events reader mapped to text deltas. */
-async function* sseTextStream(response, extract) {
+async function* sseTextStream(response, extract, { guard, isTruncated, onTruncated } = {}) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let truncationSent = false;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      let result;
+      try {
+        result = await reader.read();
+      } catch (err) {
+        // A guard timeout aborts the reader outside request()'s catch. Re-throw
+        // the friendly, typed error instead of leaking the raw abort reason.
+        const timeoutError = guard?.timeoutError?.();
+        if (timeoutError) throw timeoutError;
+        throw err;
+      }
+      const { done, value } = result;
+      // Every chunk (including the final one) proves the upstream is alive.
+      guard?.touch?.();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
@@ -378,8 +482,16 @@ async function* sseTextStream(response, extract) {
         }
         const text = extract(json);
         if (text) yield text;
+        if (!truncationSent && isTruncated?.(json)) {
+          truncationSent = true;
+          onTruncated?.();
+        }
       }
     }
+    // The upstream body may close in response to our abort instead of making
+    // read() reject. Check the guard before treating that as a clean finish.
+    const timeoutError = guard?.timeoutError?.();
+    if (timeoutError) throw timeoutError;
   } finally {
     reader.releaseLock?.();
   }
@@ -491,7 +603,8 @@ function prepare({ provider, cleanModel, messages, system, temperature, maxToken
         signal
       },
       extract,
-      extractFull: extract
+      extractFull: extract,
+      isTruncated: (data) => data?.candidates?.[0]?.finishReason === 'MAX_TOKENS'
     };
   }
 
@@ -502,7 +615,11 @@ function prepare({ provider, cleanModel, messages, system, temperature, maxToken
       ...toAnthropic(messages, system),
       ...(stream ? { stream: true } : {})
     };
-    if (temperature !== undefined) body.temperature = temperature;
+    // Anthropic rejects temperature > 1; other providers accept 0-2.
+    if (temperature !== undefined) {
+      const clamped = Number(temperature);
+      if (Number.isFinite(clamped)) body.temperature = Math.min(1, Math.max(0, clamped));
+    }
     return {
       url: 'https://api.anthropic.com/v1/messages',
       init: {
@@ -517,7 +634,9 @@ function prepare({ provider, cleanModel, messages, system, temperature, maxToken
       },
       extract: (data) => (data?.type === 'content_block_delta' ? data.delta?.text || '' : ''),
       extractFull: (data) =>
-        data?.content?.filter((b) => b.type === 'text').map((b) => b.text).join('') || ''
+        data?.content?.filter((b) => b.type === 'text').map((b) => b.text).join('') || '',
+      isTruncated: (data) =>
+        data?.delta?.stop_reason === 'max_tokens' || data?.stop_reason === 'max_tokens'
     };
   }
 
@@ -546,7 +665,8 @@ function prepare({ provider, cleanModel, messages, system, temperature, maxToken
     url: `${base}/chat/completions`,
     init: { method: 'POST', headers, body: JSON.stringify(body), signal },
     extract: (data) => data?.choices?.[0]?.delta?.content || '',
-    extractFull: (data) => data?.choices?.[0]?.message?.content || ''
+    extractFull: (data) => data?.choices?.[0]?.message?.content || '',
+    isTruncated: (data) => data?.choices?.[0]?.finish_reason === 'length'
   };
 }
 
@@ -591,26 +711,30 @@ export async function chat(opts) {
 export function chatStream(opts) {
   requireKey(opts);
   const cleanModel = assertModel(opts.model, opts.provider);
-  const timeout = makeSignal(config.limits.upstreamTimeoutMs);
-  const detach = timeout.attach(opts.signal);
+  const guard = makeStreamGuard(opts.provider);
+  const detach = guard.attach(opts.signal);
 
   const inner = (async function* () {
-    const { url, init, extract } = prepare({
+    const { url, init, extract, isTruncated } = prepare({
       ...opts,
       cleanModel,
       apiKey: opts.apiKey,
       stream: true,
-      signal: timeout.signal
+      signal: guard.signal
     });
     const res = await request(url, init, opts.provider);
-    yield* sseTextStream(res, extract);
+    yield* sseTextStream(res, extract, {
+      guard,
+      isTruncated,
+      onTruncated: () => opts.onTruncated?.()
+    });
   })();
 
   return (async function* wrapped() {
     try {
       yield* inner;
     } finally {
-      timeout.done();
+      guard.done();
       detach?.();
       await inner.return?.();
     }

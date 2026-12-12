@@ -44,8 +44,10 @@ export const config = {
     messages: 40,
     messageChars: 32000,
     systemChars: 8000,
-    upstreamTimeoutMs: int(process.env.UPSTREAM_TIMEOUT_MS, 60000),
-    firstByteTimeoutMs: int(process.env.FIRST_BYTE_TIMEOUT_MS, 30000)
+    upstreamTimeoutMs: int(process.env.UPSTREAM_TIMEOUT_MS, 120000),
+    firstByteTimeoutMs: int(process.env.FIRST_BYTE_TIMEOUT_MS, 90000),
+    streamIdleTimeoutMs: int(process.env.STREAM_IDLE_TIMEOUT_MS, 60000),
+    streamMaxMs: int(process.env.STREAM_MAX_MS, 600000)
   },
 
   // Server-side key fallbacks (clients may also pass their own key via headers)
