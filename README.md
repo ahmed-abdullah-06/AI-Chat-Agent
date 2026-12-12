@@ -2,7 +2,7 @@
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-7b68ee.svg)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520-brightgreen.svg)
-![Tests](https://img.shields.io/badge/tests-25%20passing-blue.svg)
+![Tests](https://img.shields.io/badge/tests-52%20passing-blue.svg)
 ![Build](https://img.shields.io/badge/build-production%20ready-34d6b0.svg)
 
 ARIA is a **production-grade, multi-provider AI chat workspace**. One polished web app,
@@ -74,8 +74,8 @@ image attachments, an AI-generated world feed, analytics, and a fully installabl
 **Engineering**
 - Hardened Express API: Helmet + CSP, CORS allow-list, rate limiting, compression,
   strict payload validation, upstream timeouts, friendly error mapping, request IDs, graceful shutdown
-- **31 tests** (`node --test`) covering the API, validation, JSON sanitising,
-  streaming contract, the key-less local provider and the Markdown renderer
+- **52 tests** (`node --test`) covering the API, validation, JSON sanitising,
+  streaming guards/contract, the key-less local provider and the Markdown renderer
 - CI workflow, Dockerfile with health check, MIT license
 
 ---
@@ -226,7 +226,10 @@ All settings live in `.env` (see [`.env.example`](.env.example)):
 | `CORS_ORIGIN` | *(empty = allow all)* | Comma-separated allowed origins |
 | `TRUST_PROXY` | `1` | Proxies in front of the app |
 | `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | `60` / `15 min` | Per-IP API budget |
-| `UPSTREAM_TIMEOUT_MS` | `60000` | Provider response timeout |
+| `UPSTREAM_TIMEOUT_MS` | `120000` | Non-streaming provider response timeout |
+| `FIRST_BYTE_TIMEOUT_MS` | `90000` | Streaming: time allowed before the first chunk |
+| `STREAM_IDLE_TIMEOUT_MS` | `60000` | Streaming: maximum silence between chunks |
+| `STREAM_MAX_MS` | `600000` | Streaming: absolute cap for one answer |
 | `REQUEST_LOGS` / `LOG_LEVEL` | `true` / `info` | Structured request logs |
 | `GEMINI_API_KEY` `OPENAI_API_KEY` `ANTHROPIC_API_KEY` `OPENROUTER_API_KEY` | *(empty)* | Optional shared keys |
 | `LOCAL_BASE_URL` | `http://localhost:11434/v1` | Any OpenAI-compatible server (Ollama / LM Studio / vLLM) |
@@ -237,15 +240,18 @@ All settings live in `.env` (see [`.env.example`](.env.example)):
 ## Testing
 
 ```bash
-npm test        # 31 tests: API, validation, SSE streaming, local provider, sanitising, markdown
+npm test        # 52 tests: API, validation, SSE streaming + guards, local provider, import sanitising, markdown
 npm run check   # syntax check across server + frontend entries
 ```
 
 - `test/server.test.js` — health, catalog, validation, security headers, rate/error contracts
 - `test/stream.test.js` — fake upstream provider → real SSE proxy end-to-end
+- `test/stream-timeouts.test.js` — first-byte / idle / absolute guards, long healthy
+  streams, `finish_reason: length` truncation, and the Anthropic temperature clamp
 - `test/local.test.js` — key-less Ollama path: no auth header, live model discovery,
   unreachable server and missing-model error mapping
 - `test/markdown.test.js` — rendering correctness and XSS hardening
+- `test/state-helpers.test.js` — restore/interrupt helpers and untrusted-import sanitising
 
 CI runs syntax check, tests and a production build on every push (`.github/workflows/ci.yml`).
 
